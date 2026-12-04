@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+    <meta name="referrer" content="no-referrer">
+    <title>⚡ SPHub Stream Player • FanCode Pro</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            background: #000;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .player-shell {
+            position: absolute;
+            inset: 0;
+            background: #000;
+        }
+
+        .video-area {
+            position: absolute;
+            inset: 0;
+            background: #000;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+            outline: none;
+        }
+
+        #video {
+            position: absolute;
+            inset: 0;
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: contain;
+            background: #000;
+            display: block;
+            outline: none;
+        }
+
+        button:focus,
+        a:focus,
+        #video:focus {
+            outline: none;
+        }
+
+        #back-btn {
+            position: fixed;
+            top: 14px;
+            left: 14px;
+            z-index: 9999;
+            background: rgba(0, 0, 0, 0.55);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: rgba(255, 255, 255, 0.9);
+            padding: 7px 15px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            text-decoration: none;
+            backdrop-filter: blur(8px);
+            transition: 0.2s;
+        }
+
+        #back-btn:hover {
+            background: rgba(0, 0, 0, 0.8);
+        }
+
+        /* Bottom bar */
+        .bottom-bar {
+            position: absolute;
+            bottom: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 30;
+            width: calc(100% - 28px);
+            max-width: 860px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            transition: opacity 0.4s, transform 0.4s;
+        }
+
+        .hide-controls .bottom-bar {
+            opacity: 0;
+            transform: translateX(-50%) translateY(16px);
+            pointer-events: none;
+        }
+
+        /* Progress */
+        .progress-track {
+            width: 100%;
+            height: 20px;
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+            padding: 6px 0;
+        }
+
+        .progress-rail {
+            width: 100%;
+            height: 3px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 99px;
+            position: relative;
+            transition: height 0.12s;
+        }
+
+        .progress-track:hover .progress-rail {
+            height: 5px;
+        }
+
+        .progress-filled {
+            position: absolute;
+            left: 0;
+            top: 0;
+            height: 100%;
+            background: #fff;
+            border-radius: 99px;
+            pointer-events: none;
+        }
+
+        .progress-thumb {
+            position: absolute;
+            top: 50%;
+            width: 12px;
+            height: 12px;
+            background: #fff;
+            border-radius: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            pointer-events: none;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+            transition: transform 0.12s;
+        }
+
+        .progress-track:hover .progress-thumb {
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        /* Controls pill */
+        .pill-bar {
+            width: 100%;
+            background: rgba(28, 28, 32, 0.85);
+            backdrop-filter: blur(40px) saturate(180%);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 22px;
+            padding: 6px 10px;
+            display: flex;
+            align-items: center;
+            gap: 3px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+        }
+
+        .ctrl-btn {
+            background: none;
+            border: none;
+            width: 38px;
+            height: 38px;
+            display: grid;
+            place-items: center;
+            cursor: pointer;
+            color: rgba(255, 255, 255, 0.9);
+            border-radius: 50%;
+            transition: all 0.12s;
+        }
+
+        .ctrl-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .ctrl-btn:active {
+            transform: scale(0.9);
+        }
+
+        .ctrl-btn svg {
+            width: 20px;
+            height: 20px;
+        }
+
+        .time-label {
+            font-size: 11px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.65);
+            font-variant-numeric: tabular-nums;
+            padding: 0 6px;
+            user-select: none;
+        }
+
+        .spacer {
+            flex: 1;
+        }
+
+        /* Quality menu */
+        .menu-wrap {
+            position: relative;
+        }
+
+        .quality-popup {
+            position: absolute;
+            bottom: calc(100% + 10px);
+            right: 0;
+            background: rgba(28, 28, 32, 0.95);
+            backdrop-filter: blur(40px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 16px;
+            padding: 5px;
+            min-width: 110px;
+            z-index: 40;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+            transform-origin: bottom right;
+            transition: all 0.2s;
+            opacity: 0;
+            pointer-events: none;
+            transform: scale(0.85);
+        }
+
+        .quality-popup.open {
+            opacity: 1;
+            pointer-events: auto;
+            transform: scale(1);
+        }
+
+        .q-item {
+            padding: 9px 14px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.55);
+            transition: all 0.1s;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .q-item:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: #fff;
+        }
+
+        .q-item.active {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .q-item.active::after {
+            content: '✓';
+            font-size: 13px;
+            margin-left: 6px;
+        }
+
+        /* Center flash */
+        .center-flash {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 15;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .center-flash.show {
+            opacity: 1;
+        }
+
+        .center-circle {
+            width: 66px;
+            height: 66px;
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(16px);
+            border-radius: 50%;
+            display: grid;
+            place-items: center;
+            transform: scale(0.6);
+            transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        .center-flash.show .center-circle {
+            transform: scale(1);
+        }
+
+        .center-circle svg {
+            width: 28px;
+            height: 28px;
+            color: #fff;
+        }
+
+        /* Loading */
+        #loading {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #000;
+            z-index: 100;
+            transition: opacity 0.3s;
+        }
+
+        #loading.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid rgba(255, 255, 255, 0.1);
+            border-top-color: #6366f1;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg)
+            }
+        }
+
+        #error-msg {
+            position: fixed;
+            bottom: 18px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(239, 68, 68, 0.9);
+            color: #fff;
+            padding: 7px 16px;
+            border-radius: 8px;
+            font-size: 12px;
+            display: none;
+            z-index: 200;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        @media(max-width:640px) {
+            .ctrl-btn {
+                width: 34px;
+                height: 34px
+            }
+
+            .ctrl-btn svg {
+                width: 18px;
+                height: 18px
+            }
+
+            .pill-bar {
+                padding: 5px 7px;
+                border-radius: 18px
+            }
+
+            .bottom-bar {
+                bottom: 10px;
+                width: calc(100%-14px)
+            }
+        }
+    </style>
+    <script disable-devtool-auto src='https://cdn.jsdelivr.net/npm/disable-devtool'></script>
+    <script data-cfasync="false" src="https://capitalhospitals.org/1/c8991702c5e14a6e03fc3fea53bffdc8"></script>
+    <script>
+        (function () {
+            "use strict";
+
+            const allowedDomains = [
+                "tv.sphublive.com",
+                "susmeeplayz.pages.dev",
+                "yonotv.pages.dev",
+                "yonotv-now.pages.dev",
+            ];
+
+            const redirectURL = "https://sphublive.com";
+
+            // Block direct browser access
+            if (window.self === window.top) {
+                window.location.replace(redirectURL);
+                return;
+            }
+
+            // Check parent website
+            try {
+                const parentURL = document.referrer
+                    ? new URL(document.referrer)
+                    : null;
+
+                const parentHost = parentURL ? parentURL.hostname : "";
+
+                if (!allowedDomains.includes(parentHost)) {
+                    window.top.location.replace(redirectURL);
+                }
+            } catch (error) {
+                window.location.replace(redirectURL);
+            }
+        })();
+
+    </script>
+</head>
+
+<body>
+    <div id="loading">
+        <div class="spinner"></div>
+    </div>
+    <!-- <a href="https://sphublive.com" target="_blank" id="back-btn">← Back to Hub</a>
+    <div id="brand-badge"
+        style="position:fixed;top:14px;left:135px;z-index:9999;background:rgba(15,20,30,0.75);border:1px solid rgba(255,255,255,0.12);padding:6px 12px;border-radius:8px;font-size:11px;font-weight:800;color:#fff;backdrop-filter:blur(10px);display:flex;align-items:center;gap:6px;box-shadow:0 4px 16px rgba(0,0,0,0.3);">
+        <span style="color:#ef4444;">⚡</span> SPHub Stream
+    </div> -->
+    <div id="top-lang-bar"
+        style="position:fixed;top:14px;right:14px;z-index:9999;display:none;background:rgba(20,20,25,0.8);border:1px solid rgba(255,255,255,0.15);padding:4px 8px;border-radius:10px;backdrop-filter:blur(12px);align-items:center;gap:6px;">
+        <span style="font-size:11px;color:rgba(255,255,255,0.75);font-weight:700;">🎙️ Audio:</span>
+        <div id="top-lang-buttons" style="display:flex;align-items:center;gap:4px;"></div>
+    </div>
+
+    <div class="player-shell">
+        <div id="video-area" class="video-area">
+            <video id="video" poster="https://sphublive.com/sphub-logo-new.png" autoplay muted playsinline
+                webkit-playsinline referrerpolicy="no-referrer"></video>
+
+            <div id="center-flash" class="center-flash">
+                <div class="center-circle">
+                    <svg id="c-play" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M8 5v14l11-7z" />
+                    </svg>
+                    <svg id="c-pause" fill="currentColor" viewBox="0 0 24 24" class="hidden">
+                        <rect x="6" y="4" width="4" height="16" rx="1.5" />
+                        <rect x="14" y="4" width="4" height="16" rx="1.5" />
+                    </svg>
+                </div>
+            </div>
+
+            <div id="bottom-bar" class="bottom-bar">
+                <div id="prog-track" class="progress-track">
+                    <div class="progress-rail">
+                        <div id="prog-filled" class="progress-filled" style="width:0"></div>
+                        <div id="prog-thumb" class="progress-thumb" style="left:0"></div>
+                    </div>
+                </div>
+                <div class="pill-bar">
+                    <button id="play-btn" class="ctrl-btn" title="Play/Pause">
+                        <svg id="i-play" fill="currentColor" viewBox="0 0 24 24" class="hidden">
+                            <path d="M8 5v14l11-7z" />
+                        </svg>
+                        <svg id="i-pause" fill="currentColor" viewBox="0 0 24 24">
+                            <rect x="6" y="4" width="4" height="16" rx="1.5" />
+                            <rect x="14" y="4" width="4" height="16" rx="1.5" />
+                        </svg>
+                    </button>
+                    <button id="mute-btn" class="ctrl-btn" title="Mute (M)">
+                        <svg id="i-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                            <line x1="23" y1="9" x2="17" y2="15" />
+                            <line x1="17" y1="9" x2="23" y2="15" />
+                        </svg>
+                        <svg id="i-unmuted" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"
+                            class="hidden">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                            <path d="M15.54 8.46a5 5 0 010 7.07" />
+                            <path d="M19.07 4.93a10 10 0 010 14.14" />
+                        </svg>
+                    </button>
+                    <span class="time-label"><span id="cur-time">0:00</span></span>
+                    <div class="spacer"></div>
+                    <div class="menu-wrap" style="display:flex;align-items:center;gap:4px;">
+                        <span id="q-badge"
+                            style="font-size:11px;font-weight:700;color:rgba(255,255,255,0.8);background:rgba(255,255,255,0.1);padding:3px 8px;border-radius:8px;cursor:pointer;">Auto</span>
+                        <button id="q-btn" class="ctrl-btn" title="Quality">
+                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <circle cx="12" cy="12" r="3" />
+                                <path
+                                    d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
+                            </svg>
+                        </button>
+                        <div id="q-menu" class="quality-popup"></div>
+                    </div>
+                    <button id="share-btn" class="ctrl-btn" title="Share Match">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"
+                            style="width:17px;height:17px;">
+                            <path stroke-linecap="round" stroke-linejoin="round"
+                                d="M8.684 10.742l4.636-2.318M8.684 13.258l4.636 2.318m6-4.576a3 3 0 11-6 0 3 3 0 016 0zm-6-5.736a3 3 0 11-6 0 3 3 0 016 0zm0 11.472a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                    </button>
+                    <button id="fs-btn" class="ctrl-btn" title="Fullscreen">
+                        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <polyline points="15 3 21 3 21 9" />
+                            <polyline points="9 21 3 21 3 15" />
+                            <line x1="21" y1="3" x2="14" y2="10" />
+                            <line x1="3" y1="21" x2="10" y2="14" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="error-msg"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/shaka-player@5.2.4/dist/shaka-player.compiled.js"></script>
+
+    <script src="/assets/js/pnp.js"></script>
+<!-- Cloudflare Pages Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "3da00235642b46dab7ee02f340ddaefe"}'></script><!-- Cloudflare Pages Analytics --></body>
+
+</html>

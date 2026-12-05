@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
     <meta name="referrer" content="no-referrer">
-    <title>⚡ SPHub Stream Player • FanCode Pro</title>
+    <title>⚡FanCode Pro</title>
 
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
     <style>
@@ -382,13 +382,11 @@
             "use strict";
 
             const allowedDomains = [
-                "tv.sphublive.com",
-                "susmeeplayz.pages.dev",
                 "yonotv.pages.dev",
                 "yonotv-now.pages.dev",
             ];
 
-            const redirectURL = "https://sphublive.com";
+            const redirectURL = "https://yonotv.net";
 
             // Block direct browser access
             if (window.self === window.top) {
@@ -428,7 +426,7 @@
 
     <div class="player-shell">
         <div id="video-area" class="video-area">
-            <video id="video" poster="https://sphublive.com/sphub-logo-new.png" autoplay muted playsinline
+            <video id="video" poster="https://dns-tv.pages.dev/logo/image.png" autoplay muted playsinline
                 webkit-playsinline referrerpolicy="no-referrer"></video>
 
             <div id="center-flash" class="center-flash">
@@ -511,7 +509,7 @@
     <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/shaka-player@5.2.4/dist/shaka-player.compiled.js"></script>
 
-    <script src="https://tv.sphublive.com/assets/js/pnp.js"></script>
-<!-- Cloudflare Pages Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "3da00235642b46dab7ee02f340ddaefe"}'></script><!-- Cloudflare Pages Analytics --></body>
+    <script src="fcapi.js"></script>
+
 
 </html>

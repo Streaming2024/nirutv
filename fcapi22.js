@@ -66,8 +66,8 @@
 
 
     var PROXIES = [
-        "https://stream-through-spark.lovable.app/api/proxy?u=",
-        "https://asp1.lovable.app/api/proxy?u="
+        "https://proxy.yonotvnow.workers.dev/?u=",
+        
     ];
     var currentProxyIdx = 0;
 

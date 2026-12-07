@@ -1,749 +1,829 @@
-(function() {
-        const M3U_API = "https://raw.githubusercontent.com/ARYANBHAIcool/ascode/main/data/fancode.m3u";
-        const JSON_API = "https://raw.githubusercontent.com/ARYANBHAIcool/ascode/main/data/fancode.json";
-        const BACKUP_M3U_API = "https://raw.githubusercontent.com/doctor-8trange/zyphx8/refs/heads/main/data/fancode.m3u";
-        const BACKUP_JSON_API = "https://raw.githubusercontent.com/drmlive/fancode-live-events/main/fancode.json";
-        const FALLBACK_IMG = "https://www.fancode.com/skillup-uploads/cms-media/Cricket_Fallback_Old_match-card.jpg";
-        
-        let allMatches = [], currentFilter = "ALL", searchQuery = "", currentMatch = null, currentQuality = null;
-        let selectedStreamUrl = "", selectedRawUrl = "", hlsInstance = null;
+(function () {
+    var M3U_API = "https://raw.githubusercontent.com/ARYANBHAIcool/ascode/main/data/fancode.m3u";
+    var JSON_API = "https://raw.githubusercontent.com/ARYANBHAIcool/ascode/main/data/fancode.json";
+    var BACKUP_M3U_API = "https://raw.githubusercontent.com/doctor-8trange/zyphx8/refs/heads/main/data/fancode.m3u";
+    var BACKUP_JSON_API = "https://raw.githubusercontent.com/drmlive/fancode-live-events/main/fancode.json";
+    var params = new URLSearchParams(location.search);
+    var matchId = params.get("id") || "";
+    var reqRes = params.get("r") || "Auto";
 
-        function esc(s) { 
-            return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); 
+    function cleanStreamUrl(value) {
+        return String(value || "").trim().split("|")[0].trim().replace(/[,\s]+$/g, "");
+    }
+
+
+
+    var PROXIES = [
+        "https://stream-through-spark.lovable.app/api/proxy?u=",
+        "https://asp1.lovable.app/api/proxy?u="
+    ];
+    var currentProxyIdx = 0;
+
+    function isValidStreamUrl(u) {
+        var s = cleanStreamUrl(u);
+        if (!s || !/^https?:\/\//i.test(s)) return false;
+        if (/unavailable|null|undefined/i.test(s)) return false;
+        return isUrlNotExpired(s);
+    }
+
+    function isDirectCorsHost(u) {
+        return /in-mc-vod\.fancode\.com|dai-fancode\.pages\.dev/i.test(String(u || ""));
+    }
+
+    function unwrapProxiedUrl(u) {
+        var cur = cleanStreamUrl(u);
+        var guard = 0;
+        while (guard++ < 4 && cur) {
+            var m = cur.match(/https?:\/\/[^/]+(?:\/api)?(?:\/public)?\/(?:proxy|px)(?:\/[^?]*)?\?(?:u|url)=(.+)$/i);
+            if (!m) break;
+            try {
+                cur = cleanStreamUrl(decodeURIComponent(m[1]));
+            } catch (_) {
+                cur = cleanStreamUrl(m[1]);
+            }
         }
+        return cur;
+    }
 
-        function cleanStreamUrl(value) {
-            return String(value || "").trim().split("|")[0].trim().replace(/[,\s]+$/g, "");
+    function toProxiedUrl(u, pIdx) {
+        if (!u) return "";
+        var clean = unwrapProxiedUrl(u);
+        var px = PROXIES[typeof pIdx === 'number' ? pIdx : currentProxyIdx] || PROXIES[0];
+        return px + encodeURIComponent(clean);
+    }
+    var rawUrl = cleanStreamUrl(params.get("url") || params.get("play") || "");
+    var streamUrl = "";
+    var availableQualities = [];
+    var currentRes = "";
+    var selectedLevel = -1;
+
+    var video = document.getElementById("video");
+    var $loading = document.getElementById("loading");
+    var $error = document.getElementById("error-msg");
+    var videoArea = document.getElementById("video-area");
+    var hlsInstance = null;
+    var isDragging = false, controlsTimer = null, isQMenuOpen = false;
+
+    function showError(msg, allowRetry) {
+        $error.innerHTML = "";
+        var span = document.createElement("span");
+        span.textContent = msg;
+        $error.appendChild(span);
+        if (allowRetry) {
+            var btn = document.createElement("button");
+            btn.textContent = "Retry";
+            btn.style.cssText = "margin-left:10px;background:#fff;color:#ef4444;border:none;border-radius:6px;padding:3px 10px;font-weight:800;font-size:11px;cursor:pointer;";
+            btn.onclick = function (e) {
+                e.stopPropagation();
+                $error.style.display = "none";
+                if (lastPlayArgs) playStream.apply(null, lastPlayArgs);
+                else location.reload();
+            };
+            $error.appendChild(btn);
         }
+        $error.style.display = "block";
+        if (!allowRetry) setTimeout(function () { $error.style.display = "none"; }, 6000);
+    }
+    function hideLoading() { $loading.classList.add("hidden"); setTimeout(function () { $loading.style.display = "none" }, 300); }
+    function showLoading() { $loading.style.display = "flex"; $loading.classList.remove("hidden"); }
 
-        
-
-        var PROXIES = [
-            "https://stream-through-spark.lovable.app/api/proxy?u=",
-            "https://asp1.lovable.app/api/proxy?u="
-        ];
-        var currentProxyIdx = 0;
-
-        function isValidStreamUrl(u) {
-            var s = cleanStreamUrl(u);
-            if (!s || !/^https?:\/\//i.test(s)) return false;
-            if (/unavailable|null|undefined/i.test(s)) return false;
-            return isUrlNotExpired(s);
+    function decodeHex(hex) {
+        if (!hex) return "";
+        var str = "";
+        for (var i = 0; i < hex.length; i += 2) {
+            str += String.fromCharCode(parseInt(hex.substr(i, 2), 16));
         }
+        return str;
+    }
 
-        function isDirectCorsHost(u) {
-            return /in-mc-vod\.fancode\.com|dai-fancode\.pages\.dev/i.test(String(u || ""));
+    function findLevelIndex(levels, targetRes) {
+        if (!targetRes || targetRes === "Auto" || targetRes === "auto") return -1;
+        var targetH = parseInt(String(targetRes).replace("p", ""));
+        if (!targetH || isNaN(targetH)) return -1;
+        if (!levels || !levels.length) return -1;
+
+        var exact = levels.findIndex(function (l) { return l.height === targetH; });
+        if (exact !== -1) return exact;
+
+        var closest = 0;
+        var minDiff = Math.abs((levels[0].height || 0) - targetH);
+        for (var i = 1; i < levels.length; i++) {
+            const diff = Math.abs((levels[i].height || 0) - targetH);
+            if (diff < minDiff) {
+                minDiff = diff;
+                closest = i;
+            }
         }
+        return closest;
+    }
 
-        function unwrapProxiedUrl(u) {
-            var cur = cleanStreamUrl(u);
-            var guard = 0;
-            while (guard++ < 4 && cur) {
-                var m = cur.match(/https?:\/\/[^/]+(?:\/api)?(?:\/public)?\/(?:proxy|px)(?:\/[^?]*)?\?(?:u|url)=(.+)$/i);
-                if (!m) break;
-                try {
-                    cur = cleanStreamUrl(decodeURIComponent(m[1]));
-                } catch (_) {
-                    cur = cleanStreamUrl(m[1]);
+    function extractM3u8Qualities(text, baseStream) {
+        if (!text) return [];
+        var lines = text.split("\n");
+        var list = [];
+        var seen = {};
+        for (var i = 0; i < lines.length; i++) {
+            if (lines[i].includes("RESOLUTION=")) {
+                var resPart = lines[i].split("RESOLUTION=")[1].split(",")[0];
+                var height = resPart.split("x")[1];
+                var nextLine = "";
+                for (var j = i + 1; j < lines.length; j++) {
+                    var candidate = lines[j].trim();
+                    if (candidate && !candidate.startsWith("#")) {
+                        nextLine = candidate;
+                        break;
+                    }
+                }
+                var streamUrl = cleanStreamUrl(nextLine);
+                if (streamUrl && !streamUrl.startsWith("http") && baseStream) {
+                    try {
+                        var baseUrl = new URL(baseStream);
+                        var pathDir = baseUrl.pathname.substring(0, baseUrl.pathname.lastIndexOf("/") + 1);
+                        streamUrl = baseUrl.origin + pathDir + streamUrl;
+                    } catch (_) { }
+                }
+                var resLabel = height + "p";
+                if (streamUrl && streamUrl.startsWith("http") && !seen[resLabel]) {
+                    seen[resLabel] = true;
+                    list.push({ res: resLabel, url: cleanStreamUrl(streamUrl), targetRes: resLabel });
                 }
             }
-            return cur;
         }
+        return list;
+    }
 
-        function toProxiedUrl(u, pIdx) {
-            if (!u) return "";
-            var clean = unwrapProxiedUrl(u);
-            var px = PROXIES[typeof pIdx === 'number' ? pIdx : currentProxyIdx] || PROXIES[0];
-            return px + encodeURIComponent(clean);
-        }
-function cleanCategory(cat) {
-            if (!cat) return 'Sports';
-            var c = String(cat).replace(/^fancode-/i, '').trim();
-            if (!c) return 'Sports';
-            return c.charAt(0).toUpperCase() + c.slice(1).toLowerCase();
-        }
 
-        function parseFanCodeDate(str) {
-            if (!str || typeof str !== 'string') return null;
-            if (str.toLowerCase().includes('live')) return 'LIVE';
-            var m = str.match(/(\d+):(\d+):(\d+)\s*(AM|PM)\s*(\d+)-(\d+)-(\d+)/i);
-            if (!m) return null;
-            var hh = parseInt(m[1], 10), mm = parseInt(m[2], 10), ss = parseInt(m[3], 10);
-            var ap = m[4].toUpperCase();
-            var day = parseInt(m[5], 10), mon = parseInt(m[6], 10), yr = parseInt(m[7], 10);
-            if (ap === 'PM' && hh < 12) hh += 12;
-            if (ap === 'AM' && hh === 12) hh = 0;
-            return new Date(Date.UTC(yr, mon - 1, day, hh - 5, mm - 30, ss));
-        }
-
-        function formatIstDateKey(d) {
-            return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-        }
-
-        function formatMatchTime(dateStr, isLive) {
-            if (isLive) return '🔴 Live Now';
-            var d = parseFanCodeDate(dateStr);
-            if (!d || d === 'LIVE') return isLive ? '🔴 Live Now' : (dateStr || 'Starting Soon');
-            
-            var now = new Date();
-            var istOptions = { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true };
-            var timeFormatted = d.toLocaleTimeString('en-US', istOptions);
-            
-            var dKey = formatIstDateKey(d);
-            var todayKey = formatIstDateKey(now);
-            var tomorrowKey = formatIstDateKey(new Date(now.getTime() + 24 * 3600 * 1000));
-            
-            if (dKey === todayKey) return 'Today at ' + timeFormatted + ' IST';
-            if (dKey === tomorrowKey) return 'Tomorrow at ' + timeFormatted + ' IST';
-            
-            var day = new Intl.DateTimeFormat('en-US', { day: '2-digit', timeZone: 'Asia/Kolkata' }).format(d);
-            var month = d.toLocaleString('en-US', { month: 'short', timeZone: 'Asia/Kolkata' });
-            return day + ' ' + month + ', ' + timeFormatted + ' IST';
-        }
-
-        function dedup(arr) {
-            const seen = new Set();
-            return arr.filter(m => { 
-                const baseId = String(m.match_id || "").split("_")[0].toLowerCase();
-                const k = baseId + "_" + (m.language || ""); 
-                if(seen.has(k)) return false; 
-                seen.add(k); 
-                return true; 
-            });
-        }
-
-        function findMatchById(id) {
-            if (!id) return null;
-            const target = String(id).trim().toLowerCase();
-            const targetBase = target.split("_")[0];
-            return allMatches.find(m => {
-                const cur = String(m.match_id || "").trim().toLowerCase();
-                if (cur === target) return true;
-                const curBase = cur.split("_")[0];
-                return curBase === targetBase || cur === targetBase || curBase === target;
-            });
-        }
-
-        function decodeHex(hex) {
-            if (!hex) return "";
-            var str = "";
-            for (var i = 0; i < hex.length; i += 2) {
-                str += String.fromCharCode(parseInt(hex.substr(i, 2), 16));
+    function cleanKey(k) {
+        if (!k) return '';
+        var s = String(k).trim().toLowerCase().replace(/-/g, '');
+        if (s.length === 32) return s;
+        try {
+            var b64 = k.replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4) b64 += '=';
+            var bin = atob(b64);
+            var hex = '';
+            for (var i = 0; i < bin.length; i++) {
+                var h = bin.charCodeAt(i).toString(16);
+                hex += (h.length === 1 ? '0' : '') + h;
             }
-            return str;
+            return hex;
+        } catch (e) {
+            return s;
+        }
+    }
+
+    function isUrlNotExpired(url) {
+        var m = String(url || "").match(/Expires=(\d+)/i);
+        if (!m) return true;
+        var exp = parseInt(m[1], 10);
+        return !exp || (exp * 1000 > Date.now() + 60000);
+    }
+
+    function parseMatchQualities(m) {
+        var standardRes = ["1080p", "720p", "540p", "480p", "360p", "240p"];
+        var kajjuStreams = (m.streams && typeof m.streams === "object") ? m.streams : {};
+        var autoStreamsMap = (m.auto_streams && typeof m.auto_streams === "object" && !Array.isArray(m.auto_streams)) ? m.auto_streams : {};
+        var autoLangKey = Object.keys(autoStreamsMap).find(function (k) {
+            return m.language && k.toLowerCase().indexOf(String(m.language).toLowerCase().slice(0, 3)) !== -1;
+        }) || Object.keys(autoStreamsMap)[0];
+        var autoLangStreams = (autoLangKey && autoStreamsMap[autoLangKey] && autoStreamsMap[autoLangKey].streams) ? autoStreamsMap[autoLangKey].streams : {};
+        var baseStream = [
+            m.dai_url,
+            m.adfree_url,
+            m.stream_url,
+            kajjuStreams.primary,
+            autoLangStreams["1080p"],
+            autoLangStreams["720p"],
+            kajjuStreams.fancode_cdn
+        ].map(cleanStreamUrl).find(function (u) { return isValidStreamUrl(u); }) || "";
+
+        // Check DRM
+        var cdn = m.STREAMING_CDN || {};
+        if (cdn.is_drm && cdn.drm && cdn.drm.clearkey) {
+            var parts = cdn.drm.clearkey.split(":");
+            var kid = parts[0], key = parts[1];
+            var url = cleanStreamUrl(cdn.Primary_Playback_URL || baseStream || "");
+            if (url) {
+                var drmList = [];
+                standardRes.forEach(function (r) {
+                    drmList.push({ res: r, targetRes: r, url: url, isDrm: true, kid: kid, key: key });
+                });
+                drmList.push({ res: "Auto", targetRes: "Auto", url: url, isDrm: true, kid: kid, key: key });
+                return drmList;
+            }
+        } else if (baseStream && baseStream.indexOf(".mpd") !== -1) {
+            var kid = m.kid || "";
+            var key = m.key || "";
+            var drmList = [];
+            standardRes.forEach(function (r) {
+                drmList.push({ res: r, targetRes: r, url: baseStream, isDrm: true, kid: kid, key: key });
+            });
+            drmList.push({ res: "Auto", targetRes: "Auto", url: baseStream, isDrm: true, kid: kid, key: key });
+            return drmList;
         }
 
-        function isUrlNotExpired(url) {
-            var m = String(url || "").match(/Expires=(\d+)/i);
-            if (!m) return true;
-            var exp = parseInt(m[1], 10);
-            return !exp || (exp * 1000 > Date.now() + 60000);
+        // Check google_m3u8_hex / m3u8_hex AND resolved M3U master playlist
+        var hexData = m.google_m3u8_hex || m.m3u8_hex || m.hex || "";
+        var hexQualities = hexData ? extractM3u8Qualities(decodeHex(hexData), cleanStreamUrl(m.json_dai_url || baseStream)) : [];
+        var m3uQualities = m.master_m3u8 ? extractM3u8Qualities(m.master_m3u8, baseStream) : [];
+
+        var autoObjList = [];
+        standardRes.forEach(function (r) {
+            if (autoLangStreams[r] && isUrlNotExpired(autoLangStreams[r])) {
+                autoObjList.push({ res: r, url: cleanStreamUrl(autoLangStreams[r]), targetRes: r });
+            }
+        });
+
+        var useHexPrimary = hexQualities.length > 0 && isUrlNotExpired(hexQualities[0].url);
+        var primaryList = useHexPrimary ? hexQualities : (m3uQualities.length > 0 ? m3uQualities : (autoObjList.length > 0 ? autoObjList : hexQualities));
+        var secondaryList = useHexPrimary ? (m3uQualities.length > 0 ? m3uQualities : autoObjList) : (autoObjList.length > 0 ? autoObjList : hexQualities);
+
+        if (primaryList.length > 0) {
+            primaryList.forEach(function (q) {
+                var alt = secondaryList.find(function (s) { return s.res === q.res; });
+                if (alt && alt.url !== q.url && isValidStreamUrl(alt.url)) q.fallbackUrl = alt.url;
+                else if (isValidStreamUrl(kajjuStreams.fancode_cdn) && cleanStreamUrl(kajjuStreams.fancode_cdn) !== q.url) q.fallbackUrl = cleanStreamUrl(kajjuStreams.fancode_cdn);
+            });
+            return primaryList;
         }
 
-        function extractM3u8Qualities(text, baseStream) {
-            if (!text) return [];
-            var lines = text.split("\n");
+        // Fallback to baseStream
+        if (baseStream && isValidStreamUrl(baseStream)) {
             var list = [];
-            var seen = {};
-            for (var i = 0; i < lines.length; i++) {
-                if (lines[i].includes("RESOLUTION=")) {
-                    var resPart = lines[i].split("RESOLUTION=")[1].split(",")[0];
-                    var height = resPart.split("x")[1];
-                    var nextLine = "";
-                    for (var j = i + 1; j < lines.length; j++) {
-                        var candidate = lines[j].trim();
-                        if (candidate && !candidate.startsWith("#")) {
-                            nextLine = candidate;
-                            break;
-                        }
-                    }
-                    var streamUrl = cleanStreamUrl(nextLine);
-                    if (streamUrl && !streamUrl.startsWith("http") && baseStream) {
-                        try {
-                            var baseUrl = new URL(baseStream);
-                            var pathDir = baseUrl.pathname.substring(0, baseUrl.pathname.lastIndexOf("/") + 1);
-                            streamUrl = baseUrl.origin + pathDir + streamUrl;
-                        } catch (_) {}
-                    }
-                    var resLabel = height + "p";
-                    if (streamUrl && streamUrl.startsWith("http") && !seen[resLabel]) {
-                        seen[resLabel] = true;
-                        list.push({ res: resLabel, url: cleanStreamUrl(streamUrl), isHd: parseInt(height) >= 720, targetRes: resLabel });
-                    }
+            var validFallback = isValidStreamUrl(kajjuStreams.fancode_cdn) ? cleanStreamUrl(kajjuStreams.fancode_cdn) : undefined;
+            standardRes.forEach(function (r) {
+                var qUrl = baseStream;
+                if (/(\d+p\d*|\d+)\.m3u8/i.test(qUrl)) {
+                    qUrl = qUrl.replace(/(index__|\/)(\d+p\d*|\d+)\.m3u8/i, "$1" + r + ".m3u8");
                 }
-            }
+                list.push({ res: r, url: qUrl, targetRes: r, fallbackUrl: validFallback });
+            });
             return list;
         }
+        return [];
+    }
 
-        function hasStream(m) {
-            if (!m) return false;
-            if (isValidStreamUrl(m.dai_url) || isValidStreamUrl(m.adfree_url) || isValidStreamUrl(m.stream_url)) return true;
-            if (m.STREAMING_CDN && isValidStreamUrl(m.STREAMING_CDN.Primary_Playback_URL)) return true;
-            if (m.streams && (isValidStreamUrl(m.streams.primary) || isValidStreamUrl(m.streams.fancode_cdn))) return true;
-            if (m.master_m3u8 && m.master_m3u8.includes("#EXT-X-STREAM-INF")) return true;
-            if (m.google_m3u8_hex) {
-                const decoded = decodeHex(m.google_m3u8_hex);
-                const firstUrl = (decoded.split("\n").find(l => l.trim().startsWith("http")) || "").trim();
-                if (firstUrl && isValidStreamUrl(firstUrl)) return true;
-            }
-            if (Array.isArray(m.auto_streams) && m.auto_streams.length > 0 && m.auto_streams[0].auto) return true;
-            if (m.auto_streams && typeof m.auto_streams === "object" && !Array.isArray(m.auto_streams)) {
-                for (const k of Object.keys(m.auto_streams)) {
-                    const s = m.auto_streams[k] && m.auto_streams[k].streams;
-                    if (s && Object.values(s).some(u => isValidStreamUrl(u))) return true;
-                }
-            }
-            return false;
+    var shakaInstance = null;
+
+    function buildShakaQMenu(desired) {
+        if (!shakaInstance) return;
+        var tracks = shakaInstance.getVariantTracks();
+        if (!tracks || tracks.length <= 1) {
+            qMenu.innerHTML = '<div class="q-item active">Auto</div>';
+            return;
         }
 
-        function parseQualities(m) {
-            const standardRes = ["1080p", "720p", "540p", "480p", "360p", "240p"];
-            const kajjuStreams = (m.streams && typeof m.streams === "object") ? m.streams : {};
-            const autoStreamsMap = (m.auto_streams && typeof m.auto_streams === "object" && !Array.isArray(m.auto_streams)) ? m.auto_streams : {};
-            const autoLangKey = Object.keys(autoStreamsMap).find(k => m.language && k.toLowerCase().includes(String(m.language).toLowerCase().slice(0, 3))) || Object.keys(autoStreamsMap)[0];
-            const autoLangStreams = (autoLangKey && autoStreamsMap[autoLangKey] && autoStreamsMap[autoLangKey].streams) ? autoStreamsMap[autoLangKey].streams : {};
-            const baseStream = [
-                m.dai_url,
-                m.adfree_url,
-                m.stream_url,
-                kajjuStreams.primary,
-                autoLangStreams["1080p"],
-                autoLangStreams["720p"],
-                kajjuStreams.fancode_cdn
-            ].map(cleanStreamUrl).find(u => isValidStreamUrl(u)) || "";
-
-            // 1. Check DRM first
-            const cdn = m.STREAMING_CDN || {};
-            if (cdn.is_drm && cdn.drm && cdn.drm.clearkey) {
-                const [kid, key] = cdn.drm.clearkey.split(":");
-                const url = cleanStreamUrl(cdn.Primary_Playback_URL || baseStream || "");
-                if (url) {
-                    const qualities = [];
-                    standardRes.forEach(r => {
-                        qualities.push({ res: r, url: url, isHd: parseInt(r) >= 720, targetRes: r, isDrm: true, kid: kid, key: key });
-                    });
-                    qualities.push({ res: "Auto", url: url, isHd: false, targetRes: "Auto", isDrm: true, kid: kid, key: key });
-                    return qualities;
-                }
-            } else if (baseStream && baseStream.indexOf(".mpd") !== -1) {
-                const kid = m.kid || "";
-                const key = m.key || "";
-                const qualities = [];
-                standardRes.forEach(r => {
-                    qualities.push({ res: r, url: baseStream, isHd: parseInt(r) >= 720, targetRes: r, isDrm: true, kid: kid, key: key });
-                });
-                qualities.push({ res: "Auto", url: baseStream, isHd: false, targetRes: "Auto", isDrm: true, kid: kid, key: key });
-                return qualities;
+        var heightMap = {};
+        tracks.forEach(function (t) {
+            if (t.height && !heightMap[t.height]) {
+                heightMap[t.height] = t;
             }
+        });
 
-            // 2. Check google_m3u8_hex / m3u8_hex AND resolved M3U master playlist
-            const hexData = m.google_m3u8_hex || m.m3u8_hex || m.hex || "";
-            const hexQualities = hexData ? extractM3u8Qualities(decodeHex(hexData), cleanStreamUrl(m.json_dai_url || baseStream)) : [];
-            const m3uQualities = m.master_m3u8 ? extractM3u8Qualities(m.master_m3u8, baseStream) : [];
+        var heights = Object.keys(heightMap).map(Number).sort(function (a, b) { return b - a; });
+        var items = [{ name: "Auto", height: 0, track: null }];
+        heights.forEach(function (h) {
+            items.push({ name: h + "p", height: h, track: heightMap[h] });
+        });
 
-            const autoObjList = [];
-            standardRes.forEach(r => {
-                if (autoLangStreams[r] && isUrlNotExpired(autoLangStreams[r])) {
-                    autoObjList.push({ res: r, url: cleanStreamUrl(autoLangStreams[r]), isHd: parseInt(r) >= 720, targetRes: r });
-                }
-            });
-
-            const useHexPrimary = hexQualities.length > 0 && isUrlNotExpired(hexQualities[0].url);
-            const primaryList = useHexPrimary ? hexQualities : (m3uQualities.length > 0 ? m3uQualities : (autoObjList.length > 0 ? autoObjList : hexQualities));
-            const secondaryList = useHexPrimary ? (m3uQualities.length > 0 ? m3uQualities : autoObjList) : (autoObjList.length > 0 ? autoObjList : hexQualities);
-
-            if (primaryList.length > 0) {
-                primaryList.forEach(q => {
-                    const alt = secondaryList.find(s => s.res === q.res);
-                    if (alt && alt.url !== q.url) q.fallbackUrl = alt.url;
-                });
-                return primaryList;
+        var activeName = currentRes || "Auto";
+        if (desired && desired !== "Auto") {
+            var matchTrack = heights.find(function (h) { return h + "p" === desired || String(h) === desired; });
+            if (matchTrack) {
+                activeName = matchTrack + "p";
+                currentRes = activeName;
+                shakaInstance.configure({ abr: { enabled: false } });
+                shakaInstance.selectVariantTrack(heightMap[matchTrack], true);
             }
-
-            // 3. Fallback to baseStream (dai_url / adfree_url) with standard resolutions
-            if (baseStream && baseStream.startsWith("http")) {
-                const qualities = [];
-                standardRes.forEach(r => {
-                    let qUrl = baseStream;
-                    if (/(\d+p\d*|\d+)\.m3u8/i.test(qUrl)) {
-                        qUrl = qUrl.replace(/(index__|\/)(\d+p\d*|\d+)\.m3u8/i, "$1" + r + ".m3u8");
-                    }
-                    qualities.push({ res: r, url: qUrl, isHd: parseInt(r) >= 720, targetRes: r });
-                });
-                return qualities;
-            }
-
-            // 4. Check auto_streams
-            const autoStreams = m.auto_streams;
-            if (autoStreams && autoStreams.length > 0 && autoStreams[0].auto) {
-                const qualities = extractM3u8Qualities(autoStreams[0].auto, baseStream);
-                if (qualities.length > 0) return qualities;
-            }
-
-            const fallbackUrl = cleanStreamUrl(cdn.Primary_Playback_URL || m.stream_url);
-            if (fallbackUrl && fallbackUrl.startsWith("http")) {
-                return [{ res: "Auto", url: fallbackUrl, isHd: false, targetRes: "Auto" }];
-            }
-            return [];
         }
 
-        window.openQuality = function(matchId) {
-            const m = findMatchById(matchId);
-            if (!m) {
-                alert("Match details not found.");
-                return;
-            }
-            currentMatch = m;
-
-            // Render sleek segmented Audio Language Selector
-            const qLangWrap = document.getElementById("quality-lang-wrapper");
-            const qLangList = document.getElementById("quality-lang-list");
-            if (qLangWrap && qLangList) {
-                const baseId = String(m.match_id || "").split("_")[0].toLowerCase();
-                const siblings = allMatches.filter(x => {
-                    const xBase = String(x.match_id || "").split("_")[0].toLowerCase();
-                    return xBase === baseId && hasStream(x);
-                });
-                if (siblings.length > 1) {
-                    qLangWrap.classList.remove("hidden");
-                    qLangList.innerHTML = "";
-                    siblings.forEach(sib => {
-                        const sLang = sib.language || (String(sib.match_id).includes("_tam") ? "Tamil" : (String(sib.match_id).includes("_hin") ? "Hindi" : "English"));
-                        const isCur = String(sib.match_id).toLowerCase() === String(m.match_id).toLowerCase();
-                        const sBtn = document.createElement("button");
-                        sBtn.type = "button";
-                        sBtn.className = isCur
-                            ? "py-1.5 px-3 rounded-lg text-xs font-black bg-red-600 text-white shadow-md transition flex items-center justify-center gap-1"
-                            : "py-1.5 px-3 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 transition flex items-center justify-center gap-1";
-                        sBtn.innerHTML = (isCur ? '<span>🎙️</span> ' : '') + esc(sLang);
-                        sBtn.onclick = (e) => {
-                            e.stopPropagation();
-                            if (!isCur) window.openQuality(sib.match_id);
-                        };
-                        qLangList.appendChild(sBtn);
-                    });
+        qMenu.innerHTML = "";
+        items.forEach(function (it) {
+            var el = document.createElement("div");
+            var isActive = (it.name === activeName);
+            el.className = "q-item" + (isActive ? " active" : "");
+            el.textContent = it.name;
+            el.onclick = function (e) {
+                e.stopPropagation();
+                currentRes = it.name;
+                if (it.name === "Auto") {
+                    shakaInstance.configure({ abr: { enabled: true } });
                 } else {
-                    qLangWrap.classList.add("hidden");
+                    shakaInstance.configure({ abr: { enabled: false } });
+                    shakaInstance.selectVariantTrack(it.track, true);
                 }
-            }
+                qMenu.classList.remove("open");
+                isQMenuOpen = false;
+                buildShakaQMenu(currentRes);
+            };
+            qMenu.appendChild(el);
+        });
+    }
 
-            // Smart auto-discovery: If selected match has no stream, find live stream with matching session/title keywords
-            let streamObj = m;
-            let qualities = parseQualities(streamObj);
-            if (qualities.length === 0) {
-                const cleanT = (s) => String(s || "").toLowerCase().replace(/\[[^\]]*\]/g, "").replace(/\([^\)]*\)/g, "").replace(/[^a-z0-9]/g, " ").replace(/\s+/g, " ").trim();
-                const targetTitle = cleanT(m.match_name || m.title || "");
-                if (targetTitle) {
-                    const altLive = allMatches.find(x => {
-                        if (!hasStream(x)) return false;
-                        const xTitle = cleanT(x.match_name || x.title || "");
-                        if (!xTitle) return false;
-                        if (xTitle === targetTitle || targetTitle.includes(xTitle) || xTitle.includes(targetTitle)) return true;
-                        const wA = targetTitle.split(" ").filter(w => w.length > 3);
-                        const wB = xTitle.split(" ").filter(w => w.length > 3);
-                        const common = wA.filter(w => wB.includes(w));
-                        return common.length >= 2 || (common.length === 1 && (wA.length === 1 || wB.length === 1));
-                    });
-                    if (altLive) {
-                        streamObj = Object.assign({}, m, {
-                            stream_url: altLive.stream_url,
-                            dai_url: altLive.dai_url,
-                            adfree_url: altLive.adfree_url,
-                            master_m3u8: altLive.master_m3u8,
-                            google_m3u8_hex: altLive.google_m3u8_hex,
-                            STREAMING_CDN: altLive.STREAMING_CDN
-                        });
-                        qualities = parseQualities(streamObj);
+    function playDrmStream(rawUrl, kid, key, targetRes) {
+        showLoading();
+        if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+        if (shakaInstance) { shakaInstance.destroy(); shakaInstance = null; }
+
+        shaka.polyfill.installAll();
+        if (!shaka.Player.isBrowserSupported()) {
+            hideLoading();
+            showError("Browser does not support DRM DASH playback.");
+            return;
+        }
+
+        var cleanMpd = unwrapProxiedUrl(rawUrl);
+        var baseMpdUrl = cleanMpd.substring(0, cleanMpd.lastIndexOf("/") + 1);
+        var proxiedMpd = toProxiedUrl(cleanMpd, currentProxyIdx);
+        var drmRetryCount = 0;
+
+        shakaInstance = new shaka.Player();
+        shakaInstance.attach(video).then(function () {
+            shakaInstance.getNetworkingEngine().registerRequestFilter(function (type, req) {
+                req.uris = req.uris.map(function (u) {
+                    var activePx = PROXIES[currentProxyIdx] || PROXIES[0];
+                    if (u.indexOf(activePx) === 0) return u;
+                    if (u.indexOf("/api/proxy?u=") !== -1 || u.indexOf("/proxy?u=") !== -1) {
+                        return toProxiedUrl(unwrapProxiedUrl(u), currentProxyIdx);
                     }
-                }
-            }
-
-            const list = document.getElementById("quality-list");
-            list.innerHTML = "";
-
-            if (qualities.length === 0) { 
-                alert("This match is not broadcasting live yet. Please check back at the scheduled start time."); 
-                return; 
-            }
-
-            let rawTitle = m.title || m.match_name || "Live Match";
-            if (m.team_1 && m.team_2) {
-                rawTitle = `${m.team_1} vs ${m.team_2}`;
-            }
-            const cleanTitle = rawTitle.replace(/\s*\[(English|Hindi|Tamil|Kannada|Telugu|Bengali|ENG|HIN|TAM)\]/gi, '').trim();
-
-            document.getElementById("player-title").textContent = cleanTitle;
-            document.getElementById("player-event").textContent = m.event_name || m.tournament || m.event_category || m.title || "";
-
-            const btnFull = document.getElementById("btn-full-player");
-            if (btnFull) btnFull.href = "player.html?id=" + encodeURIComponent(m.match_id);
-
-            
-
-            const resOrder = { "Auto": 7, "1080p": 6, "720p": 5, "540p": 4, "480p": 3, "360p": 2, "240p": 1 };
-            if (!qualities.some(q => q.res === "Auto") && qualities.length > 1) {
-                qualities.unshift({ res: "Auto", url: qualities[0].url, isHd: true, targetRes: "Auto" });
-            }
-            qualities.sort((a, b) => (resOrder[b.res] || parseInt(b.res) || 0) - (resOrder[a.res] || parseInt(a.res) || 0));
-
-            qualities.forEach(q => {
-                const btn = document.createElement("button");
-                btn.className = "w-full bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 hover:border-red-500 text-white py-2.5 rounded-xl text-xs sm:text-sm font-bold flex justify-between items-center px-4 transition duration-200 shadow-sm";
-                const isHd = q.isHd || parseInt(q.res) >= 720;
-                const isRecommended = (q.res === "Auto");
-                
-                let badgeText = '';
-                if (isRecommended) {
-                    badgeText = '<span class="bg-emerald-600 px-2 py-0.5 rounded text-[10px] font-black text-white">Recommended • Zero Lag</span>';
-                } else if (q.res === "720p") {
-                    badgeText = '<span class="bg-indigo-600 px-2 py-0.5 rounded text-[10px] font-black text-white">HD Smooth</span>';
-                } else if (isHd) {
-                    badgeText = '<span class="bg-red-600 px-2 py-0.5 rounded text-[10px] font-black text-white">Full HD</span>';
-                }
-
-                btn.innerHTML = '<span class="flex items-center gap-1.5">📺 ' + esc(q.res) + '</span>' + badgeText;
-                btn.onclick = () => handleQualitySelect(q);
-                list.appendChild(btn);
-            });
-
-            document.getElementById("quality-modal").classList.remove("hidden");
-            document.getElementById("quality-modal").classList.add("flex");
-        };
-
-        window.closeModal = function() {
-            document.getElementById("quality-modal").classList.add("hidden");
-            document.getElementById("quality-modal").classList.remove("flex");
-        };
-
-        function handleQualitySelect(q) {
-            closeModal();
-            
-
-            currentQuality = q;
-            selectedStreamUrl = q.url;
-            selectedRawUrl = q.url;
-
-            // Direct route to player.html for best native fullscreen experience
-            const targetParam = q.targetRes ? "&r=" + encodeURIComponent(q.targetRes) : "";
-            location.href = "player.html?id=" + encodeURIComponent(currentMatch.match_id) + targetParam;
-        }
-
-        function renderCard(m) {
-            const hasStreamUrl = hasStream(m);
-            const isLive = (m.status||"").toUpperCase() === "LIVE" && hasStreamUrl;
-            const isEnded = (m.status||"").toUpperCase() === "LIVE" && !hasStreamUrl;
-            const img = m.src || m.image || (m.image_cdn && m.image_cdn.APP) || FALLBACK_IMG;
-            
-            let rawTitle = m.title || m.match_name || "Live Match";
-            if (m.team_1 && m.team_2) {
-                rawTitle = `${m.team_1} vs ${m.team_2}`;
-            }
-            const displayTitle = rawTitle.replace(/\s*\[(English|Hindi|Tamil|Kannada|Telugu|Bengali|ENG|HIN|TAM)\]/gi, '').trim();
-
-            const baseId = String(m.match_id || "").split('_')[0].toLowerCase();
-            const siblings = allMatches.filter(x => {
-                const xBase = String(x.match_id || "").split('_')[0].toLowerCase();
-                return xBase === baseId && hasStream(x);
-            });
-
-            const liveBadge = isLive 
-                ? '<span class="inline-flex items-center gap-1.5 text-[10px] font-black text-white bg-red-600 px-2 py-0.5 rounded-full shadow-sm"><span class="w-1.5 h-1.5 bg-white rounded-full animate-ping"></span>LIVE NOW</span>' 
-                : '<span class="inline-flex items-center text-[10px] font-bold text-slate-400 bg-slate-800/90 px-2 py-0.5 rounded-full border border-slate-700/60">UPCOMING</span>';
-
-            let audioBadge = '';
-            if (siblings.length > 1) {
-                const langs = siblings.map(s => {
-                    const l = s.language || (String(s.match_id).includes('_tam') ? 'TAM' : (String(s.match_id).includes('_hin') ? 'HIN' : 'ENG'));
-                    return l.substring(0, 3).toUpperCase();
-                });
-                audioBadge = `<span class="inline-flex items-center gap-1 text-[10px] font-extrabold text-amber-300 bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 rounded shadow-sm">🎙️ ${langs.join(' • ')}</span>`;
-            } else {
-                const lang = m.language || (String(m.match_id).includes('_tam') ? 'Tamil' : (String(m.match_id).includes('_hin') ? 'Hindi' : 'English'));
-                audioBadge = `<span class="inline-flex items-center text-[10px] font-bold text-indigo-300 bg-indigo-500/20 border border-indigo-500/30 px-2 py-0.5 rounded shadow-sm uppercase">${esc(lang)}</span>`;
-            }
-
-            const formattedTime = formatMatchTime(m.startTime, isLive);
-
-            const btn = isLive
-                ? `<button class="w-full bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white py-2.5 rounded-xl text-xs font-black transition transform active:scale-95 shadow-lg shadow-red-900/40 flex items-center justify-center gap-1.5" onclick="openQuality('${esc(m.match_id)}')"><span>▶</span> WATCH LIVE</button>`
-                : `<button class="w-full bg-slate-800/50 hover:bg-slate-800 text-slate-400 hover:text-slate-200 py-2.5 rounded-xl text-xs font-bold border border-slate-700/50 transition flex items-center justify-center gap-1.5" onclick="openQuality('${esc(m.match_id)}')"><span>⏳</span> ${esc(formattedTime)}</button>`;
-
-            return `
-                <div class="match-card ${isLive ? 'is-live' : ''} rounded-2xl overflow-hidden shadow-lg flex flex-col cursor-pointer" onclick="if(!event.target.closest('button')) openQuality('${esc(m.match_id)}');">
-                    <div class="relative w-full aspect-[16/9] bg-slate-950 overflow-hidden">
-                        <img class="w-full h-full object-cover transition duration-300 hover:scale-105" src="${esc(img)}" loading="lazy" onerror="this.src='${FALLBACK_IMG}'" alt="">
-                        <div class="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent opacity-80"></div>
-                        <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                            ${liveBadge}
-                        </div>
-                        <div class="absolute top-2.5 right-2.5">
-                            <span class="text-[9px] font-black text-indigo-300 bg-indigo-950/80 border border-indigo-500/30 px-2 py-0.5 rounded-full uppercase tracking-wider backdrop-blur-md">${esc(cleanCategory(m.event_category || m.category || 'Sports'))}</span>
-                        </div>
-                    </div>
-                    <div class="p-4 flex-grow flex flex-col justify-between gap-3">
-                        <div>
-                            <div class="flex items-center gap-1.5 mb-1.5">
-                                ${audioBadge}
-                            </div>
-                            <h3 class="text-sm font-extrabold text-white line-clamp-2 mb-1 leading-snug tracking-tight">${esc(displayTitle)}</h3>
-                            <p class="text-[11px] text-slate-400 truncate">${esc(m.event_name || m.tournament || m.event_category || 'AryanStreams Hub')}</p>
-                        </div>
-                        <div>
-                            <div class="text-[11px] text-slate-400 mb-2.5 flex items-center gap-1.5">
-                                <svg class="h-3.5 w-3.5 text-slate-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                                <span class="truncate font-medium">${esc(formattedTime)}</span>
-                            </div>
-                            ${btn}
-                        </div>
-                    </div>
-                </div>
-            `;
-        }
-
-        function render(filter) {
-            currentFilter = filter;
-            var q = (searchQuery || "").trim().toLowerCase();
-
-            var filtered = allMatches.filter(m => {
-                // Category match
-                var cat = cleanCategory(m.event_category || m.category || "Sports");
-                if (filter !== "ALL" && cat.toUpperCase() !== filter.toUpperCase()) {
-                    return false;
-                }
-                // Search query match
-                if (q) {
-                    var title = (m.title || m.match_name || "").toLowerCase();
-                    var ev = (m.event_name || m.tournament || "").toLowerCase();
-                    var teams = `${m.team_1 || ''} ${m.team_2 || ''}`.toLowerCase();
-                    if (!title.includes(q) && !ev.includes(q) && !teams.includes(q) && !cat.toLowerCase().includes(q)) {
-                        return false;
-                    }
-                }
-                return true;
-            });
-            
-            // Group multi-language siblings into a single representative card
-            function groupMatches(list) {
-                const map = new Map();
-                list.forEach(item => {
-                    const baseId = String(item.match_id || "").split('_')[0].toLowerCase();
-                    if (!map.has(baseId)) {
-                        map.set(baseId, item);
-                    } else {
-                        const isEng = !String(item.match_id).includes('_') || (item.language && item.language.toLowerCase() === 'english');
-                        if (isEng) map.set(baseId, item);
-                    }
-                });
-                return Array.from(map.values());
-            }
-
-            const live = groupMatches(filtered.filter(m => (m.status||"").toUpperCase() === "LIVE" && hasStream(m)));
-            const upcoming = groupMatches(filtered.filter(m => (m.status||"").toUpperCase() !== "LIVE" || !hasStream(m)));
-            upcoming.sort((a, b) => {
-                const da = parseFanCodeDate(a.startTime);
-                const db = parseFanCodeDate(b.startTime);
-                const ta = (da && da !== 'LIVE') ? da.getTime() : Number.MAX_SAFE_INTEGER;
-                const tb = (db && db !== 'LIVE') ? db.getTime() : Number.MAX_SAFE_INTEGER;
-                return ta - tb;
-            });
-
-            const ls = document.getElementById("live-section"), us = document.getElementById("upcoming-section");
-            const es = document.getElementById("empty-state");
-            
-            if (live.length > 0) {
-                ls.classList.remove("hidden");
-                document.getElementById("live-grid").innerHTML = live.map(m => renderCard(m)).join("");
-            } else {
-                ls.classList.add("hidden");
-            }
-
-            if (upcoming.length > 0) {
-                us.classList.remove("hidden");
-                document.getElementById("upcoming-grid").innerHTML = upcoming.map(m => renderCard(m)).join("");
-            } else {
-                us.classList.add("hidden");
-            }
-
-            if (live.length === 0 && upcoming.length === 0) {
-                es.classList.remove("hidden");
-            } else {
-                es.classList.add("hidden");
-            }
-
-            document.querySelectorAll(".filter-btn").forEach(b => {
-                const isSelected = b.dataset.filter === filter;
-                b.className = isSelected 
-                    ? "filter-btn bg-red-600 text-white px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold shadow-lg shadow-red-950/30"
-                    : "filter-btn bg-slate-900/80 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-800 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold transition";
-            });
-        }
-
-        function buildFilters(matches) {
-            const rawCats = matches.map(m => cleanCategory(m.event_category || m.category || "Sports"));
-            const cats = [...new Set(rawCats)].filter(Boolean);
-            const c = document.getElementById("filters");
-            c.innerHTML = '<button class="filter-btn bg-red-600 text-white px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold" data-filter="ALL">🔥 All</button>' + 
-                cats.map(cat => '<button class="filter-btn bg-slate-900/80 text-slate-300 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold" data-filter="'+esc(cat)+'">'+esc(cat)+'</button>').join("");
-            
-            c.addEventListener("click", e => { 
-                var btn = e.target.closest(".filter-btn");
-                if (btn && btn.dataset.filter) render(btn.dataset.filter); 
-            });
-        }
-
-        // Search Input Handlers
-        const sInput = document.getElementById("match-search");
-        const clearBtn = document.getElementById("clear-search");
-        if (sInput) {
-            sInput.addEventListener("input", function() {
-                searchQuery = this.value;
-                if (clearBtn) clearBtn.classList.toggle("hidden", !searchQuery);
-                render(currentFilter);
-            });
-        }
-        if (clearBtn) {
-            clearBtn.addEventListener("click", function() {
-                if (sInput) {
-                    sInput.value = "";
-                    searchQuery = "";
-                    this.classList.add("hidden");
-                    render(currentFilter);
-                }
-            });
-        }
-
-        function parseM3uText(text) {
-            if (!text) return [];
-            const lines = text.split("\n");
-            const list = [];
-            let cur = null;
-            for (let rawLine of lines) {
-                const line = rawLine.trim();
-                if (line.startsWith("#EXTINF:")) {
-                    cur = {};
-                    const idMatch = line.match(/tvg-id="([^"]+)"/i);
-                    cur.match_id = idMatch ? idMatch[1] : "";
-                    const nameMatch = line.match(/tvg-name="([^"]+)"/i);
-                    cur.match_name = nameMatch ? nameMatch[1] : "";
-                    cur.title = cur.match_name;
-                    const logoMatch = line.match(/tvg-logo="([^"]+)"/i);
-                    cur.src = logoMatch ? logoMatch[1] : "";
-                    const langMatch = line.match(/tvg-language="([^"]+)"/i);
-                    cur.language = langMatch ? langMatch[1] : "English";
-                    const groupMatch = line.match(/group-title="([^"]+)"/i);
-                    cur.event_category = cleanCategory(groupMatch ? groupMatch[1] : "Sports");
-                    cur.event_name = cur.event_category;
-                    const commaSplit = line.split(",");
-                    if (commaSplit.length > 1 && !cur.title) {
-                        cur.title = commaSplit[commaSplit.length - 1].trim();
-                        cur.match_name = cur.title;
-                    }
-                } else if (line.startsWith("http") && cur) {
-                    const streamUrl = cleanStreamUrl(line);
-                    if (!isValidStreamUrl(streamUrl)) {
-                        cur = null;
-                        continue;
-                    }
-                    cur.stream_url = streamUrl;
-                    cur.dai_url = streamUrl;
-                    cur.adfree_url = streamUrl;
-                    cur.status = "LIVE";
-                    cur.startTime = "Live Now";
-                    if (cur.match_id) {
-                        const baseId = String(cur.match_id).split("_")[0].toLowerCase();
-                        const lang = (cur.language || "English").trim();
-                        const langLower = lang.toLowerCase();
-                        const langCode = langLower.substring(0, 3);
-                        if (langLower !== "english" && !String(cur.match_id).toLowerCase().includes("_")) {
-                            cur.match_id = `${baseId}_${langCode}`;
-                        }
-                        if (!cur.title.toLowerCase().includes(langLower) && !cur.title.toLowerCase().includes(`[${langCode}]`)) {
-                            cur.title = `${cur.title} [${lang}]`;
-                            cur.match_name = cur.title;
-                        }
-                        list.push(cur);
-                    }
-                    cur = null;
-                }
-            }
-            return list;
-        }
-
-        async function fetchM3uMatches() {
-            const m3uMap = new Map();
-            const urls = [
-                BACKUP_M3U_API + "?t=" + Date.now(),
-                "https://raw.githubusercontent.com/sportlive18/Fancode-New-Auto-Update/main/fancode2.m3u?t=" + Date.now(),
-                M3U_API + "?t=" + Date.now(),
-                "./data/fancode.m3u?t=" + Date.now(),
-                "https://raw.githubusercontent.com/sportlive18/Fancode-New-Auto-Update/main/fancode.m3u?t=" + Date.now(),
-                "https://raw.githubusercontent.com/sportlive18/Fancode-New-Auto-Update/main/fancode3.m3u?t=" + Date.now()
-            ];
-
-            await Promise.allSettled(urls.map(async (u) => {
-                try {
-                    const r = await fetch(u, { cache: "no-store" });
-                    if (!r.ok) return;
-                    const text = await r.text();
-                    const parsed = parseM3uText(text);
-                    parsed.forEach(m => {
-                        const uniqueId = String(m.match_id || "").toLowerCase();
-                        if (!m3uMap.has(uniqueId)) {
-                            m3uMap.set(uniqueId, m);
-                        } else {
-                            const ex = m3uMap.get(uniqueId);
-                            if (!ex.stream_url && m.stream_url) {
-                                m3uMap.set(uniqueId, m);
+                    if (u.indexOf("lovable.app/api/") !== -1 || u.indexOf("ascode.pages.dev/") !== -1 || u.indexOf("localhost") !== -1 || (!u.startsWith("http://") && !u.startsWith("https://"))) {
+                        try {
+                            return toProxiedUrl(new URL(u, baseMpdUrl).href, currentProxyIdx);
+                        } catch (_) {
+                            var cleanU = u.split("?")[0];
+                            var filename = cleanU.substring(cleanU.lastIndexOf("/") + 1);
+                            if (baseMpdUrl && filename) {
+                                return toProxiedUrl(baseMpdUrl + filename, currentProxyIdx);
                             }
                         }
-                    });
-                } catch (_) {}
-            }));
+                    }
+                    if (u.indexOf("fancode.com") !== -1 && u.indexOf("proxy") === -1) {
+                        return toProxiedUrl(u, currentProxyIdx);
+                    }
+                    return u;
+                });
+            });
 
-            const list = Array.from(m3uMap.values());
-            await Promise.allSettled(list.map(async (item) => {
+            var cleanKid = cleanKey(kid);
+            var cleanK = cleanKey(key);
+
+            var config = {
+                manifest: {
+                    dash: {
+                        autoCorrectDrift: true,
+                        ignoreMinBufferTime: false
+                    },
+                    defaultPresentationDelay: 16,
+                    retryParameters: { maxAttempts: 5, baseDelay: 200, backoffFactor: 1.5 }
+                },
+                streaming: {
+                    bufferingGoal: 30,
+                    rebufferingGoal: 6,
+                    bufferBehind: 20,
+                    safeSeekOffset: 5,
+                    stallEnabled: false,
+                    retryParameters: { maxAttempts: 5, baseDelay: 200, backoffFactor: 1.5 }
+                },
+                abr: {
+                    enabled: true,
+                    defaultBandwidthEstimate: 1500000,
+                    switchInterval: 8,
+                    restrictions: { maxHeight: 1080 }
+                }
+            };
+
+            if (cleanKid && cleanK) {
+                config.drm = { clearKeys: {} };
+                config.drm.clearKeys[cleanKid] = cleanK;
+            }
+            shakaInstance.configure(config);
+
+            function loadMpd() {
+                shakaInstance.load(proxiedMpd).then(function () {
+                    drmRetryCount = 0;
+                    hideLoading();
+                    video.play().catch(function () { });
+                    buildShakaQMenu(targetRes);
+                }).catch(function (err) {
+                    console.error("Shaka load error:", err);
+                    if (currentProxyIdx < PROXIES.length - 1) {
+                        currentProxyIdx++;
+                        proxiedMpd = toProxiedUrl(cleanMpd, currentProxyIdx);
+                        loadMpd();
+                    } else {
+                        hideLoading();
+                        showError("Stream unavailable or blocked by upstream CDN.");
+                    }
+                });
+            }
+
+            loadMpd();
+
+            shakaInstance.addEventListener("error", function (ev) {
+                var err = ev.detail;
+                if (err && err.severity === shaka.util.Error.Severity.RECOVERABLE) return;
+                if (drmRetryCount < 2) {
+                    drmRetryCount++;
+                    showError("Playback interrupted – retrying...");
+                    setTimeout(function () { if (shakaInstance) loadMpd(); }, 3000);
+                } else {
+                    hideLoading();
+                    showError("Stream unavailable or blocked by upstream CDN.");
+                }
+            });
+        }).catch(function (e) {
+            hideLoading();
+            showError("Player initialization error: " + (e.message || e));
+        });
+    }
+
+    var lastPlayArgs = null;
+
+    function updateQBadge(txt) {
+        var b = document.getElementById("q-badge");
+        if (b) b.textContent = txt || currentRes || "Auto";
+    }
+
+    function playStream(rawUrl, targetRes, fallbackUrl, isDrm, kid, key) {
+        lastPlayArgs = [rawUrl, targetRes, fallbackUrl, isDrm, kid, key];
+        showLoading();
+        $error.style.display = "none";
+        if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+        if (shakaInstance) { shakaInstance.destroy(); shakaInstance = null; }
+
+        var clean = unwrapProxiedUrl(rawUrl);
+        var activeSource = clean;
+        var cleanFallback = (fallbackUrl && isValidStreamUrl(unwrapProxiedUrl(fallbackUrl))) ? unwrapProxiedUrl(fallbackUrl) : "";
+        var isMpd = isDrm || clean.indexOf(".mpd") !== -1;
+        if (isMpd) {
+            playDrmStream(clean, kid || params.get("kid") || "", key || params.get("key") || "", targetRes);
+            return;
+        }
+
+        var desired = targetRes || reqRes || "Auto";
+        updateQBadge(currentRes || desired);
+        buildQMenu();
+
+        var tryDirectFirst = isDirectCorsHost(activeSource);
+        currentProxyIdx = tryDirectFirst ? -1 : 0;
+        var url = tryDirectFirst ? activeSource : toProxiedUrl(activeSource, 0);
+        var isNativeHls = !!video.canPlayType("application/vnd.apple.mpegurl");
+        var isSafariOrIos = (/iPad|iPhone|iPod/i.test(navigator.userAgent) && !window.MSStream) || (/Safari/i.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR|Firefox/i.test(navigator.userAgent));
+
+        if (isSafariOrIos && isNativeHls && !(tryDirectFirst && window.Hls && Hls.isSupported())) {
+            var nativeTriedFallback = false;
+            var onNativeErr = function () {
+                if (currentProxyIdx < PROXIES.length - 1) {
+                    currentProxyIdx++;
+                    video.src = toProxiedUrl(activeSource, currentProxyIdx);
+                    video.play().catch(function () { });
+                } else if (!nativeTriedFallback && cleanFallback && cleanFallback !== activeSource) {
+                    nativeTriedFallback = true;
+                    activeSource = cleanFallback;
+                    currentProxyIdx = isDirectCorsHost(activeSource) ? -1 : 0;
+                    video.src = currentProxyIdx === -1 ? activeSource : toProxiedUrl(activeSource, 0);
+                    video.play().catch(function () { });
+                } else {
+                    video.removeEventListener("error", onNativeErr);
+                    hideLoading();
+                    showError("Stream unavailable or blocked by upstream CDN.", true);
+                }
+            };
+            video.addEventListener("error", onNativeErr);
+            video.src = tryDirectFirst ? activeSource : url;
+            video.play().catch(function () { });
+            video.addEventListener("loadedmetadata", function () {
+                video.removeEventListener("error", onNativeErr);
+                hideLoading();
+                video.play().catch(function () { });
+                buildQMenu();
+            }, { once: true });
+            return;
+        }
+
+        if (window.Hls && Hls.isSupported()) {
+            video.removeAttribute("src");
+            video.load();
+            var triedFallback = false;
+            var networkRetries = 0;
+            var vodSafetyMarginMs = 8000;
+            var vodExtendDisabled = false;
+            var vod404Count = 0;
+
+            function extendStaleVodPlaylist(text) {
+                if (vodExtendDisabled || !text || text.indexOf("#EXTINF:") === -1 || text.indexOf("#EXT-X-ENDLIST") !== -1) return text;
+                var lines = text.split("\n");
+                var entries = [];
+                var headerLines = [];
+                var inHeader = true;
+                var curDur = "4.000";
+                var curPdt = "";
+                for (var i = 0; i < lines.length; i++) {
+                    var l = lines[i].trim();
+                    if (!l) continue;
+                    if (l.indexOf("#EXTINF:") === 0) {
+                        inHeader = false;
+                        var dm = l.match(/#EXTINF:([0-9.]+)/);
+                        if (dm) curDur = dm[1];
+                    } else if (l.indexOf("#EXT-X-PROGRAM-DATE-TIME:") === 0) {
+                        inHeader = false;
+                        curPdt = l.substring(25).trim();
+                    } else if (l.charAt(0) === "#") {
+                        if (inHeader && l.indexOf("#EXT-X-MEDIA-SEQUENCE:") !== 0) {
+                            headerLines.push(l);
+                        }
+                    } else {
+                        inHeader = false;
+                        entries.push({ dur: curDur, pdt: curPdt, uri: l });
+                        curPdt = "";
+                    }
+                }
+                if (!entries.length) return text;
+                var last = entries[entries.length - 1];
+                if (!last.pdt) return text;
+                var lastMs = Date.parse(last.pdt);
+                if (!lastMs || isNaN(lastMs)) return text;
+                var segMatch = last.uri.match(/^(.*-)(\d+)(\.ts.*)$/i);
+                if (!segMatch) return text;
+
+                var prefix = segMatch[1];
+                var lastSeq = parseInt(segMatch[2], 10);
+                var suffix = segMatch[3];
+                var segDurMs = Math.max(1000, Math.round((parseFloat(last.dur) || 4) * 1000));
+                var elapsedSegs = Math.floor((Date.now() - lastMs - vodSafetyMarginMs) / segDurMs);
+                if (elapsedSegs <= 0 || elapsedSegs > 10800) return text;
+
+                var windowSize = 75;
+                var seqMatch = text.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/);
+                var baseSeq = seqMatch ? parseInt(seqMatch[1], 10) : 0;
+
+                var startOffset = Math.max(1, elapsedSegs - (windowSize - 1));
+                var totalVirtual = entries.length + elapsedSegs;
+                var newBaseSeq = baseSeq + Math.max(0, totalVirtual - windowSize);
+                var finalEntries = [];
+
+                if (startOffset === 1) {
+                    var keepFromOrig = Math.max(0, entries.length - (windowSize - elapsedSegs));
+                    finalEntries = entries.slice(keepFromOrig);
+                }
+                for (var k = startOffset; k <= elapsedSegs; k++) {
+                    var nextMs = lastMs + k * segDurMs;
+                    finalEntries.push({
+                        dur: last.dur,
+                        pdt: new Date(nextMs).toISOString(),
+                        uri: prefix + (lastSeq + k) + suffix
+                    });
+                }
+
+                var out = headerLines.slice();
+                out.push("#EXT-X-MEDIA-SEQUENCE:" + newBaseSeq);
+                for (var j = 0; j < finalEntries.length; j++) {
+                    out.push("#EXTINF:" + finalEntries[j].dur + ",");
+                    if (finalEntries[j].pdt) out.push("#EXT-X-PROGRAM-DATE-TIME:" + finalEntries[j].pdt);
+                    out.push(finalEntries[j].uri);
+                }
+                return out.join("\n") + "\n";
+            }
+
+            function NoCachePlaylistLoader() {
+                this.aborted = false;
+                this.stats = {
+                    aborted: false,
+                    loaded: 0,
+                    total: 0,
+                    retry: 0,
+                    chunkCount: 0,
+                    bwEstimate: 0,
+                    loading: { start: 0, first: 0, end: 0 },
+                    parsing: { start: 0, end: 0 },
+                    buffering: { start: 0, end: 0 }
+                };
+            }
+            NoCachePlaylistLoader.prototype.destroy = function () { this.aborted = true; };
+            NoCachePlaylistLoader.prototype.abort = function () { this.aborted = true; this.stats.aborted = true; };
+            NoCachePlaylistLoader.prototype.load = function (context, config, callbacks) {
+                var self = this;
+                var t0 = performance.now();
+                self.stats.loading.start = t0;
+                fetch(context.url, { cache: "no-store" }).then(function (res) {
+                    if (self.aborted) return;
+                    var t1 = performance.now();
+                    self.stats.loading.first = t1;
+                    if (!res.ok) {
+                        callbacks.onError({ code: res.status, text: res.statusText || "HTTP " + res.status }, context, res, self.stats);
+                        return;
+                    }
+                    return res.text().then(function (data) {
+                        if (self.aborted) return;
+                        var t2 = performance.now();
+                        var finalData = isDirectCorsHost(context.url) ? extendStaleVodPlaylist(data) : data;
+                        self.stats.loading.end = t2;
+                        self.stats.loaded = finalData.length;
+                        self.stats.total = finalData.length;
+                        self.stats.trequest = t0;
+                        self.stats.tfirst = t1;
+                        self.stats.tload = t2;
+                        callbacks.onSuccess({ url: context.url, data: finalData }, self.stats, context, res);
+                    });
+                }).catch(function (err) {
+                    if (self.aborted) return;
+                    callbacks.onError({ code: 0, text: (err && err.message) || "Network error" }, context, null, self.stats);
+                });
+            };
+
+            hlsInstance = new Hls({
+                enableWorker: true,
+                lowLatencyMode: false,
+                liveSyncDurationCount: 3,
+                liveMaxLatencyDurationCount: 10,
+                maxBufferLength: 30,
+                maxMaxBufferLength: 60,
+                pLoader: NoCachePlaylistLoader,
+                xhrSetup: function (xhr) { xhr.withCredentials = false; }
+            });
+            hlsInstance.loadSource(url);
+            hlsInstance.attachMedia(video);
+
+            hlsInstance.on(Hls.Events.MANIFEST_PARSED, function () {
+                networkRetries = 0;
+                hideLoading();
+                if (hlsInstance.levels && hlsInstance.levels.length > 1 && desired !== "Auto") {
+                    var targetIdx = findLevelIndex(hlsInstance.levels, desired);
+                    if (targetIdx !== -1) {
+                        selectedLevel = targetIdx;
+                        hlsInstance.currentLevel = targetIdx;
+                    }
+                }
+                buildQMenu();
+                video.play().catch(function () { });
+            });
+            hlsInstance.on(Hls.Events.LEVEL_SWITCHED, function (ev, data) {
+                buildQMenu();
+            });
+            hlsInstance.on(Hls.Events.FRAG_LOADED, function () {
+                networkRetries = 0;
+                vod404Count = 0;
+                hideLoading();
+            });
+            hlsInstance.on(Hls.Events.ERROR, function (ev, data) {
+                if (data && data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR && data.response && data.response.code === 404) {
+                    vod404Count++;
+                    vodSafetyMarginMs = Math.min(60000, vodSafetyMarginMs + 8000);
+                    if (vod404Count >= 5) vodExtendDisabled = true;
+                }
+                if (data.fatal) {
+                    if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+                        if (currentProxyIdx < PROXIES.length - 1) {
+                            currentProxyIdx++;
+                            var altPxUrl = toProxiedUrl(activeSource, currentProxyIdx);
+                            hlsInstance.loadSource(altPxUrl);
+                            hlsInstance.startLoad();
+                        } else if (!triedFallback && cleanFallback && activeSource !== cleanFallback) {
+                            triedFallback = true;
+                            activeSource = cleanFallback;
+                            currentProxyIdx = isDirectCorsHost(activeSource) ? -1 : 0;
+                            var fbUrl = currentProxyIdx === -1 ? activeSource : toProxiedUrl(activeSource, 0);
+                            hlsInstance.loadSource(fbUrl);
+                            hlsInstance.startLoad();
+                        } else if (networkRetries < 1) {
+                            networkRetries++;
+                            hlsInstance.startLoad();
+                        } else {
+                            hideLoading();
+                            showError("Stream unavailable or blocked by upstream CDN.", true);
+                        }
+                    } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                        hlsInstance.recoverMediaError();
+                    } else {
+                        hideLoading();
+                        showError("Stream playback error.", true);
+                    }
+                }
+            });
+            return;
+        }
+
+        if (isNativeHls) {
+            video.src = tryDirectFirst ? activeSource : url;
+            video.play().catch(function () { });
+            video.addEventListener("loadedmetadata", function () {
+                hideLoading();
+                video.play().catch(function () { });
+                buildQMenu();
+            }, { once: true });
+            return;
+        }
+
+        hideLoading();
+        showError("HLS not supported in this browser.");
+    }
+
+    function parseM3uText(text) {
+        if (!text) return [];
+        var lines = text.split("\n");
+        var list = [];
+        var cur = null;
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim();
+            if (line.startsWith("#EXTINF:")) {
+                cur = {};
+                var idMatch = line.match(/tvg-id="([^"]+)"/i);
+                cur.match_id = idMatch ? idMatch[1] : "";
+                var nameMatch = line.match(/tvg-name="([^"]+)"/i);
+                cur.match_name = nameMatch ? nameMatch[1] : "";
+                cur.title = cur.match_name;
+                var comma = line.split(",");
+                if (comma.length > 1 && !cur.title) cur.title = comma[comma.length - 1].trim();
+                var logoMatch = line.match(/tvg-logo="([^"]+)"/i);
+                cur.src = logoMatch ? logoMatch[1] : "";
+                var langMatch = line.match(/tvg-language="([^"]+)"/i);
+                cur.language = langMatch ? langMatch[1] : "English";
+            } else if (line.startsWith("http") && cur) {
+                var streamUrl = cleanStreamUrl(line);
+                if (!isValidStreamUrl(streamUrl)) {
+                    cur = null;
+                    continue;
+                }
+                cur.stream_url = streamUrl;
+                cur.dai_url = streamUrl;
+                cur.adfree_url = streamUrl;
+                cur.status = "LIVE";
+                if (cur.match_id) list.push(cur);
+                cur = null;
+            }
+        }
+        return list;
+    }
+
+    function fetchM3uMatches() {
+        var m3uMap = {};
+        var urls = [
+            BACKUP_M3U_API + "?t=" + Date.now(),
+            "https://raw.githubusercontent.com/sportlive18/Fancode-New-Auto-Update/main/fancode2.m3u?t=" + Date.now(),
+            M3U_API + "?t=" + Date.now(),
+            "./data/fancode.m3u?t=" + Date.now(),
+            "https://raw.githubusercontent.com/sportlive18/Fancode-New-Auto-Update/main/fancode.m3u?t=" + Date.now(),
+            "https://raw.githubusercontent.com/sportlive18/Fancode-New-Auto-Update/main/fancode3.m3u?t=" + Date.now()
+        ];
+
+        return Promise.allSettled(urls.map(function (u) {
+            return fetch(u, { cache: "no-store" })
+                .then(function (r) { return r.ok ? r.text() : ""; })
+                .then(function (text) {
+                    var parsed = parseM3uText(text);
+                    parsed.forEach(function (m) {
+                        var base = String(m.match_id || "").split("_")[0].toLowerCase();
+                        if (!m3uMap[base]) {
+                            m3uMap[base] = m;
+                        } else if (!m3uMap[base].stream_url && m.stream_url) {
+                            m3uMap[base] = m;
+                        }
+                    });
+                })
+                .catch(function () { });
+        })).then(function () {
+            var list = Object.values(m3uMap);
+            return Promise.all(list.map(function (item) {
                 if (item.stream_url && item.stream_url.includes(".m3u8")) {
-                    try {
-                        const fetchUrl = isDirectCorsHost(item.stream_url) ? item.stream_url : toProxiedUrl(item.stream_url);
-                        const r = await fetch(fetchUrl, { cache: "no-store" });
-                        if (r.ok) {
-                            const mText = await r.text();
+                    var fetchUrl = isDirectCorsHost(item.stream_url) ? item.stream_url : toProxiedUrl(item.stream_url, 0);
+                    return fetch(fetchUrl, { cache: "no-store" })
+                        .then(function (r) { return r.ok ? r.text() : ""; })
+                        .then(function (mText) {
                             if (mText && mText.includes("#EXT-X-STREAM-INF")) {
                                 item.master_m3u8 = mText;
                             }
-                        }
-                    } catch (_) {}
+                            return item;
+                        })
+                        .catch(function () { return item; });
                 }
+                return Promise.resolve(item);
             }));
-            return list;
-        }
+        }).catch(function () { return []; });
+    }
 
-        async function fetchJsonMatches() {
-            const jsonMap = new Map();
-            const urls = [
-                "https://sportlink-fancode10.pages.dev/fan.json?t=" + Date.now(),
-                BACKUP_JSON_API + "?t=" + Date.now(),
-                "https://raw.githubusercontent.com/kajju027/Fancode-Events-Json/refs/heads/main/fancode.json?t=" + Date.now(),
-                JSON_API + "?t=" + Date.now(),
-                "./data/fancode.json?t=" + Date.now()
-            ];
+    function fetchJsonMatches() {
+        var jsonMap = {};
+        var urls = [
+            BACKUP_JSON_API + "?t=" + Date.now(),
+            "https://raw.githubusercontent.com/kajju027/Fancode-Events-Json/refs/heads/main/fancode.json?t=" + Date.now(),
+            JSON_API + "?t=" + Date.now(),
+            "./data/fancode.json?t=" + Date.now()
+        ];
 
-            await Promise.allSettled(urls.map(async (u) => {
-                try {
-                    const r = await fetch(u, { cache: "no-store" });
-                    if (!r.ok) return;
-                    const data = await r.json();
-                    const matches = data.matches || (Array.isArray(data) ? data : []);
-                    matches.forEach(jm => {
-                        const uniqueId = String(jm.match_id || "").toLowerCase();
-                        if (!jsonMap.has(uniqueId)) {
-                            jsonMap.set(uniqueId, jm);
+        return Promise.allSettled(urls.map(function (u) {
+            return fetch(u, { cache: "no-store" })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (data) {
+                    if (!data) return;
+                    var matches = data.matches || (Array.isArray(data) ? data : []);
+                    matches.forEach(function (jm) {
+                        var base = String(jm.match_id || "").split("_")[0].toLowerCase();
+                        if (!jsonMap[base]) {
+                            jsonMap[base] = jm;
                         } else {
-                            const ex = jsonMap.get(uniqueId);
+                            var ex = jsonMap[base];
                             if ((!ex.dai_url && !ex.stream_url) && (jm.dai_url || jm.stream_url || jm.adfree_url || (jm.streams && jm.streams.primary))) {
-                                jsonMap.set(uniqueId, Object.assign({}, ex, jm));
+                                jsonMap[base] = Object.assign({}, ex, jm);
                             } else {
                                 if (jm.streams && !ex.streams) ex.streams = jm.streams;
                                 if (jm.auto_streams && !ex.auto_streams) ex.auto_streams = jm.auto_streams;
@@ -752,134 +832,323 @@ function cleanCategory(cat) {
                             }
                         }
                     });
-                } catch (_) {}
-            }));
+                })
+                .catch(function () { });
+        })).then(function () {
+            return Object.values(jsonMap);
+        }).catch(function () { return []; });
+    }
 
-            return Array.from(jsonMap.values());
-        }
-
-        async function fetchAllMatches() {
-            const [m3uResult, jsonResult] = await Promise.allSettled([
-                fetchM3uMatches(),
-                fetchJsonMatches()
-            ]);
-            const m3uMatches = m3uResult.status === "fulfilled" ? m3uResult.value : [];
-            const jsonMatches = jsonResult.status === "fulfilled" ? jsonResult.value : [];
-
-            const combinedMap = new Map();
-
-            m3uMatches.forEach(m => {
-                const uniqueId = String(m.match_id).toLowerCase();
-                combinedMap.set(uniqueId, m);
+    function fetchAllMatches() {
+        return Promise.all([fetchM3uMatches(), fetchJsonMatches()])
+            .then(function (results) {
+                var m3uMatches = results[0] || [];
+                var jsonMatches = results[1] || [];
+                var combined = [].concat(m3uMatches);
+                var m3uMap = {};
+                m3uMatches.forEach(function (m) {
+                    var base = String(m.match_id || "").split("_")[0].toLowerCase();
+                    m3uMap[base] = m;
+                });
+                jsonMatches.forEach(function (jm) {
+                    var base = String(jm.match_id || "").split("_")[0].toLowerCase();
+                    if (m3uMap[base]) {
+                        var existing = m3uMap[base];
+                        if (!existing.startTime && jm.startTime) existing.startTime = jm.startTime;
+                        if (!existing.team_1 && jm.team_1) existing.team_1 = jm.team_1;
+                        if (!existing.team_2 && jm.team_2) existing.team_2 = jm.team_2;
+                        if (!existing.event_name && (jm.event_name || jm.tournament)) existing.event_name = jm.event_name || jm.tournament;
+                        if (jm.STREAMING_CDN && !existing.STREAMING_CDN) existing.STREAMING_CDN = jm.STREAMING_CDN;
+                        if (jm.google_m3u8_hex && !existing.google_m3u8_hex) existing.google_m3u8_hex = jm.google_m3u8_hex;
+                        if (jm.streams && !existing.streams) existing.streams = jm.streams;
+                        if (jm.auto_streams && !existing.auto_streams) existing.auto_streams = jm.auto_streams;
+                        if ((jm.dai_url || jm.adfree_url) && !existing.json_dai_url) existing.json_dai_url = jm.dai_url || jm.adfree_url;
+                        existing.status = "LIVE";
+                    } else {
+                        combined.push(jm);
+                    }
+                });
+                return combined;
             });
+    }
 
-            for (const jm of jsonMatches) {
-                const rawId = String(jm.match_id || "").toLowerCase();
-                const baseId = rawId.split("_")[0];
-                const targetKey = combinedMap.has(rawId) ? rawId : (combinedMap.has(baseId) ? baseId : rawId);
+    function findMatch(matches, id) {
+        if (!id || !matches.length) return null;
+        var target = String(id).trim().toLowerCase();
+        var targetBase = target.split("_")[0];
+        return matches.find(function (m) {
+            var cur = String(m.match_id || "").trim().toLowerCase();
+            if (cur === target) return true;
+            var curBase = cur.split("_")[0];
+            return curBase === targetBase || cur === targetBase || curBase === target;
+        });
+    }
 
-                if (combinedMap.has(targetKey)) {
-                    const existing = combinedMap.get(targetKey);
-                    if (jm.startTime && (!existing.startTime || existing.startTime === "Live Now")) existing.startTime = jm.startTime;
-                    if (!existing.team_1 && jm.team_1) existing.team_1 = jm.team_1;
-                    if (!existing.team_2 && jm.team_2) existing.team_2 = jm.team_2;
-                    if (!existing.event_name && (jm.event_name || jm.tournament)) existing.event_name = jm.event_name || jm.tournament;
-                    if (jm.STREAMING_CDN && !existing.STREAMING_CDN) existing.STREAMING_CDN = jm.STREAMING_CDN;
-                    if (jm.google_m3u8_hex && !existing.google_m3u8_hex) existing.google_m3u8_hex = jm.google_m3u8_hex;
-                    if (jm.streams && !existing.streams) existing.streams = jm.streams;
-                    if (jm.auto_streams && !existing.auto_streams) existing.auto_streams = jm.auto_streams;
-                    if ((jm.dai_url || jm.adfree_url) && !existing.json_dai_url) existing.json_dai_url = jm.dai_url || jm.adfree_url;
-                    if (!existing.src && jm.src) existing.src = jm.src;
-                    if (hasStream(existing)) existing.status = "LIVE";
-                } else {
-                    combinedMap.set(targetKey, jm);
-                }
-            }
-
-            combinedMap.forEach((m, key) => {
-                const baseId = String(m.match_id).split("_")[0].toLowerCase();
-                if (key !== baseId && combinedMap.has(baseId)) {
-                    const parent = combinedMap.get(baseId);
-                    if (!m.src && parent.src) m.src = parent.src;
-                    if (!parent.src && m.src) parent.src = m.src;
-                    if (!m.startTime && parent.startTime) m.startTime = parent.startTime;
-                    if (!parent.startTime && m.startTime) parent.startTime = m.startTime;
-                    if (!m.team_1 && parent.team_1) m.team_1 = parent.team_1;
-                    if (!parent.team_1 && m.team_1) parent.team_1 = parent.team_1;
-                    if (!m.team_2 && parent.team_2) m.team_2 = parent.team_2;
-                    if (!parent.team_2 && m.team_2) parent.team_2 = parent.team_2;
-                    if (!m.event_name && parent.event_name) m.event_name = parent.event_name;
-                    if (!parent.event_name && m.event_name) parent.event_name = m.event_name;
-                    if (parent.event_category) m.event_category = cleanCategory(parent.event_category);
-                }
-            });
-
-            // Client-side purge of old ended matches
-            var now = Date.now();
-            var valid = [];
-            combinedMap.forEach(m => {
-                if (hasStream(m)) {
-                    valid.push(m);
+    if (matchId) {
+        showLoading();
+        fetchAllMatches()
+            .then(function (matches) {
+                var m = findMatch(matches, matchId);
+                if (!m) {
+                    hideLoading();
+                    showError("Match not found: " + matchId);
                     return;
                 }
-                if (m.startTime) {
-                    var d = parseFanCodeDate(m.startTime);
-                    if (d && d !== 'LIVE') {
-                        var diffHours = (now - d.getTime()) / (1000 * 3600);
-                        if (diffHours > 3.5) return; // Skip old ended matches
+                var rawTitle = (m.team_1 && m.team_2) ? (m.team_1 + " vs " + m.team_2) : (m.match_name || m.title || "FanCode Player");
+                var cleanTitle = rawTitle.replace(/\s*\[(English|Hindi|Tamil|Kannada|Telugu|Bengali|ENG|HIN|TAM)\]/gi, '').trim();
+                document.title = cleanTitle + " · SPHub Streams Live";
+
+                // Populate Audio Language Switcher in Player Header
+                var baseId = String(m.match_id || "").split("_")[0].toLowerCase();
+                var siblings = matches.filter(function (x) {
+                    return String(x.match_id || "").split("_")[0].toLowerCase() === baseId && (x.stream_url || x.dai_url || x.adfree_url);
+                });
+                var topBar = document.getElementById("top-lang-bar");
+                var topBtns = document.getElementById("top-lang-buttons");
+                if (topBar && topBtns) {
+                    if (siblings.length > 1) {
+                        topBar.style.display = "flex";
+                        topBtns.innerHTML = "";
+                        siblings.forEach(function (sib) {
+                            var sLang = sib.language || (String(sib.match_id).includes("_tam") ? "Tamil" : (String(sib.match_id).includes("_hin") ? "Hindi" : "English"));
+                            var isCur = String(sib.match_id).toLowerCase() === String(m.match_id).toLowerCase();
+                            var b = document.createElement("button");
+                            b.type = "button";
+                            b.style.padding = "3px 8px";
+                            b.style.borderRadius = "6px";
+                            b.style.fontSize = "11px";
+                            b.style.fontWeight = isCur ? "800" : "600";
+                            b.style.border = "none";
+                            b.style.cursor = isCur ? "default" : "pointer";
+                            b.style.background = isCur ? "#ef4444" : "rgba(255,255,255,0.12)";
+                            b.style.color = "#fff";
+                            b.style.transition = "0.15s";
+                            b.textContent = sLang.substring(0, 3).toUpperCase();
+                            b.title = sLang;
+                            b.onclick = function () {
+                                if (!isCur) {
+                                    var targetUrl = "player.html?id=" + encodeURIComponent(sib.match_id) + (reqRes !== "Auto" ? "&r=" + encodeURIComponent(reqRes) : "");
+                                    location.replace(targetUrl);
+                                }
+                            };
+                            topBtns.appendChild(b);
+                        });
+                    } else {
+                        topBar.style.display = "none";
                     }
                 }
-                valid.push(m);
-            });
 
-            return valid;
-        }
-
-        async function loadData() {
-            try {
-                const matches = await fetchAllMatches();
-                document.getElementById("loader").style.display = "none";
-                allMatches = dedup(matches);
-                const lc = allMatches.filter(m => (m.status||"").toUpperCase() === "LIVE" && hasStream(m)).length;
-                document.getElementById("live-count").textContent = lc;
-                buildFilters(allMatches);
-                render("ALL");
-            } catch (err) {
-                document.getElementById("loader").innerHTML = '<p class="text-red-500 font-semibold">Failed to load matches. Please refresh to retry.</p>';
-            }
-        }
-
-        loadData();
-
-        const btnShare = document.getElementById("btn-share-match");
-        if (btnShare) {
-            btnShare.addEventListener("click", function() {
-                if (!currentMatch) return;
-                const shareUrl = window.location.origin + "/player.html?id=" + encodeURIComponent(currentMatch.match_id) + (currentQuality && currentQuality.targetRes ? "&r=" + encodeURIComponent(currentQuality.targetRes) : "");
-                const shareTitle = currentMatch.title || currentMatch.match_name || "AryanStreams Live Sports";
-                if (navigator.share) {
-                    navigator.share({ title: shareTitle, url: shareUrl }).catch(function(){});
-                } else if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(shareUrl).then(function() {
-                        alert("Match link copied to clipboard:\n" + shareUrl);
-                    }).catch(function() {
-                        prompt("Copy match link:", shareUrl);
-                    });
-                } else {
-                    prompt("Copy match link:", shareUrl);
+                availableQualities = parseMatchQualities(m);
+                if (!availableQualities.length) {
+                    hideLoading();
+                    showError("Stream offline or unavailable.");
+                    return;
                 }
+
+                var resOrder = { "1080p": 6, "720p": 5, "540p": 4, "480p": 3, "360p": 2, "240p": 1, "Auto": 0 };
+                availableQualities.sort(function (a, b) {
+                    return (resOrder[b.res] || parseInt(b.res) || 0) - (resOrder[a.res] || parseInt(a.res) || 0);
+                });
+
+                var chosen = availableQualities.find(function (x) {
+                    return x.res.toLowerCase() === reqRes.toLowerCase() || x.res.replace("p", "") === reqRes.replace("p", "");
+                }) || availableQualities[0];
+
+                currentRes = chosen.res;
+                playStream(chosen.url, chosen.targetRes || chosen.res, chosen.fallbackUrl, chosen.isDrm, chosen.kid, chosen.key);
+            })
+            .catch(function (e) {
+                hideLoading();
+                showError("Could not load match data. Please reload.");
             });
+    } else if (rawUrl) {
+        if (rawUrl.indexOf(".mpd") !== -1) {
+            var kid = params.get("kid") || "";
+            var key = params.get("key") || "";
+            playDrmStream(rawUrl, kid, key, reqRes);
+            return;
+        }
+        playStream(rawUrl);
+    } else {
+        hideLoading();
+        showError("No stream URL or match ID provided.");
+    }
+
+    // --- Controls ---
+    var playBtn = document.getElementById("play-btn");
+    var iPlay = document.getElementById("i-play"), iPause = document.getElementById("i-pause");
+    var muteBtn = document.getElementById("mute-btn");
+    var iMuted = document.getElementById("i-muted"), iUnmuted = document.getElementById("i-unmuted");
+    var cFlash = document.getElementById("center-flash"), cPlay = document.getElementById("c-play"), cPause = document.getElementById("c-pause");
+    var progTrack = document.getElementById("prog-track"), progFilled = document.getElementById("prog-filled"), progThumb = document.getElementById("prog-thumb");
+    var curTime = document.getElementById("cur-time");
+    var qBtn = document.getElementById("q-btn"), qMenu = document.getElementById("q-menu");
+    var fsBtn = document.getElementById("fs-btn");
+
+    function togglePlay() {
+        if (video.paused) {
+            var p = video.play();
+            if (p && p.catch) {
+                p.catch(function (err) {
+                    console.warn("Resume failed, reloading stream:", err);
+                    if (lastPlayArgs) playStream.apply(null, lastPlayArgs);
+                });
+            }
+        } else {
+            video.pause();
+        }
+    }
+    function updatePlayIcons() {
+        var playing = !video.paused;
+        iPlay.classList.toggle("hidden", playing); iPause.classList.toggle("hidden", !playing);
+        cPlay.classList.toggle("hidden", playing); cPause.classList.toggle("hidden", !playing);
+        cFlash.classList.add("show"); setTimeout(function () { cFlash.classList.remove("show") }, 300);
+        resetAutoHide();
+    }
+    function updateMuteIcons() {
+        var m = video.muted || video.volume === 0;
+        iMuted.classList.toggle("hidden", !m); iUnmuted.classList.toggle("hidden", m);
+    }
+    function fmtTime(t) { if (!t || !isFinite(t)) return "0:00"; var h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = Math.floor(t % 60); return h > 0 ? h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0") : m + ":" + String(s).padStart(2, "0"); }
+
+    playBtn.onclick = togglePlay;
+    videoArea.addEventListener("click", function (e) { if (e.target.closest(".ctrl-btn") || e.target.closest(".quality-popup") || e.target.closest("#back-btn")) return; togglePlay(); });
+    video.addEventListener("play", updatePlayIcons);
+    video.addEventListener("pause", updatePlayIcons);
+    video.addEventListener("volumechange", updateMuteIcons);
+    video.addEventListener("timeupdate", function () { if (isDragging) return; if (video.duration) { var p = video.currentTime / video.duration * 100; progFilled.style.width = p + "%"; progThumb.style.left = p + "%"; curTime.textContent = fmtTime(video.currentTime); } });
+    muteBtn.onclick = function (e) { e.stopPropagation(); video.muted = !video.muted; if (!video.muted && video.volume === 0) video.volume = 0.5; };
+
+    // Keyboard
+    document.addEventListener("keydown", function (e) {
+        if (e.key === " ") { e.preventDefault(); togglePlay(); }
+        if (e.key === "m" || e.key === "M") { e.preventDefault(); video.muted = !video.muted; }
+        if (e.key === "Escape" && document.fullscreenElement) document.exitFullscreen();
+    });
+
+    // Progress drag
+    progTrack.addEventListener("mousedown", startDrag);
+    progTrack.addEventListener("touchstart", startDrag, { passive: false });
+    document.addEventListener("mousemove", onDrag); document.addEventListener("touchmove", onDrag, { passive: false });
+    document.addEventListener("mouseup", endDrag); document.addEventListener("touchend", endDrag);
+    function startDrag(e) { e.preventDefault(); isDragging = true; videoArea.classList.remove("hide-controls"); seekTo(e); }
+    function onDrag(e) { if (!isDragging) return; e.preventDefault(); seekTo(e); }
+    function endDrag() { if (!isDragging) return; isDragging = false; resetAutoHide(); }
+    function seekTo(e) {
+        var r = progTrack.getBoundingClientRect(), x = e.touches ? e.touches[0].clientX : e.clientX;
+        var p = Math.max(0, Math.min(1, (x - r.left) / r.width));
+        progFilled.style.width = p * 100 + "%"; progThumb.style.left = p * 100 + "%";
+        if (video.duration) { video.currentTime = p * video.duration; curTime.textContent = fmtTime(video.currentTime); }
+    }
+
+    // Auto-hide controls
+    videoArea.addEventListener("mousemove", resetAutoHide);
+    videoArea.addEventListener("touchstart", resetAutoHide, { passive: true });
+    function resetAutoHide() {
+        videoArea.classList.remove("hide-controls");
+        clearTimeout(controlsTimer);
+        if (!video.paused && !isDragging && !isQMenuOpen) controlsTimer = setTimeout(function () { videoArea.classList.add("hide-controls") }, 3000);
+    }
+
+    // Fullscreen
+    fsBtn.onclick = function () { if (!document.fullscreenElement) { document.documentElement.requestFullscreen(); } else { document.exitFullscreen(); } resetAutoHide(); };
+    video.addEventListener("dblclick", function () { if (!document.fullscreenElement) { document.documentElement.requestFullscreen(); } else { document.exitFullscreen(); } });
+
+    // Quality menu
+    var qBadge = document.getElementById("q-badge");
+    function toggleQMenu(e) { e.stopPropagation(); qMenu.classList.toggle("open"); isQMenuOpen = qMenu.classList.contains("open"); resetAutoHide(); }
+    qBtn.addEventListener("click", toggleQMenu);
+    if (qBadge) qBadge.addEventListener("click", toggleQMenu);
+    document.addEventListener("click", function (e) { if (isQMenuOpen && !qMenu.contains(e.target) && e.target !== qBtn && e.target !== qBadge) { qMenu.classList.remove("open"); isQMenuOpen = false; } });
+
+    function buildQMenu() {
+        if (shakaInstance) {
+            buildShakaQMenu(currentRes);
+            return;
+        }
+        qMenu.innerHTML = "";
+        if (availableQualities.length > 0) {
+            availableQualities.forEach(function (item) {
+                var div = document.createElement("div");
+                div.className = "q-item" + (item.res === currentRes ? " active" : "");
+                div.textContent = item.res;
+                div.onclick = function (e) {
+                    e.stopPropagation();
+                    if (item.res !== currentRes) {
+                        currentRes = item.res;
+                        reqRes = item.res;
+                        playStream(item.url, item.targetRes || item.res, item.fallbackUrl);
+                    }
+                    qMenu.classList.remove("open");
+                    isQMenuOpen = false;
+                    buildQMenu();
+                };
+                qMenu.appendChild(div);
+            });
+            return;
         }
 
+        if (hlsInstance && hlsInstance.levels && hlsInstance.levels.length > 1) {
+            var items = [{ name: "Auto", level: -1, height: 99999 }];
+            hlsInstance.levels.forEach(function (l, i) {
+                var label = (l.height ? l.height + "p" : "Level " + (i + 1));
+                items.push({ name: label, level: i, height: l.height || 0 });
+            });
 
-        // Auto-refresh matches every 60s
-        setInterval(async () => {
-            try {
-                const matches = await fetchAllMatches();
-                allMatches = dedup(matches);
-                const lc = allMatches.filter(m => (m.status||"").toUpperCase() === "LIVE" && hasStream(m)).length;
-                document.getElementById("live-count").textContent = lc;
-                render(currentFilter);
-            } catch (e) {}
-        }, 60 * 1000);
-    })();
+            items.sort(function (a, b) { return b.height - a.height; });
+
+            items.forEach(function (item) {
+                var div = document.createElement("div");
+                var isActive = (item.level === selectedLevel);
+                div.className = "q-item" + (isActive ? " active" : "");
+                div.textContent = item.name;
+                div.onclick = function (e) {
+                    e.stopPropagation();
+                    if (item.level === -1) {
+                        selectedLevel = -1;
+                        hlsInstance.currentLevel = -1;
+                    } else {
+                        selectedLevel = item.level;
+                        hlsInstance.currentLevel = item.level;
+                    }
+                    qMenu.classList.remove("open");
+                    isQMenuOpen = false;
+                    buildQMenu();
+                };
+                qMenu.appendChild(div);
+            });
+            return;
+        }
+    }
+
+    // Unmute on click
+    document.addEventListener("click", function unmute() { video.muted = false; document.removeEventListener("click", unmute); }, { once: true });
+    var shareBtn = document.getElementById("share-btn");
+    if (shareBtn) {
+        shareBtn.addEventListener("click", function (e) {
+            e.stopPropagation();
+            var shareUrl = window.location.href;
+            var shareTitle = document.title || "SPHub Streams Player";
+            if (navigator.share) {
+                navigator.share({ title: shareTitle, url: shareUrl }).catch(function () { });
+            } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(shareUrl).then(function () {
+                    var err = document.getElementById("error-msg");
+                    if (err) {
+                        err.style.background = "rgba(16,185,129,0.95)";
+                        err.textContent = "Share link copied to clipboard!";
+                        err.style.display = "block";
+                        setTimeout(function () { err.style.display = "none"; err.style.background = "rgba(239,68,68,0.9)"; }, 3500);
+                    }
+                }).catch(function () {
+                    prompt("Copy match link:", shareUrl);
+                });
+            } else {
+                prompt("Copy match link:", shareUrl);
+            }
+        });
+    }
+
+    document.addEventListener("touchstart", function unmute() { video.muted = false; document.removeEventListener("touchstart", unmute); }, { once: true });
+
+})();

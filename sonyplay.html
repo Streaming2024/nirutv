@@ -2,215 +2,236 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
 <title>Live</title>
 <style>
-  html, body {
-    margin: 0;
-    padding: 0;
-    height: 100%;
-    background: #000;
-    overflow: hidden;
-  }
-  #video {
-    display: block;
-    width: 100%;
-    height: 100%;
-    background: #000;
-    object-fit: contain;
-    outline: none;
-  }
+  html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden}
+  #vid{display:block;width:100%;height:100%;background:#000;object-fit:contain;outline:none}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/shaka-player@4.16.2/dist/shaka-player.compiled.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
 </head>
 <body>
-<video id="video" playsinline webkit-playsinline controls autoplay preload="auto"></video>
-
+<video id="vid" autoplay muted playsinline controls preload="auto"></video>
 <script>
-(function () {
-  "use strict";
+(function(){
+'use strict';
 
-  var JSON_URL = "https://raw.githubusercontent.com/drmlive/sliv-live-events/refs/heads/main/sonyliv.json";
+var JSON_URL = 'https://raw.githubusercontent.com/drmlive/sliv-live-events/refs/heads/main/sonyliv.json';
+var params   = new URLSearchParams(location.search);
+var idp      = params.get('id') || '';
+/* Keep the language suffix (e.g. _ENG) — only strip optional trailing _px */
+var matchId  = idp.replace(/_px$/i, '');
 
-  var video = document.getElementById("video");
-  var hls = null;
-  var currentUrl = null;
-  var retryCount = 0;
+var vid            = document.getElementById('vid');
+var shakaPlayer    = null;
+var hlsInst        = null;
+var streamGeneration = 0;
+var userUnmuted    = false;
 
-  /* ---------- get ?id= from URL ---------- */
-  function getId() {
-    var p = new URLSearchParams(window.location.search);
-    return p.get("id") || p.get("contentId") || p.get("contentid") || p.get("ID");
-  }
+if (!matchId) return; /* nothing to play */
 
-  /* ---------- fetch json and resolve stream url ---------- */
-  function resolveStreamUrl(id, attempt) {
-    attempt = attempt || 0;
-    var url = JSON_URL + (JSON_URL.indexOf("?") > -1 ? "&" : "?") + "_=" + Date.now();
-
-    return fetch(url, { cache: "no-store" })
-      .then(function (r) {
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.json();
-      })
-      .then(function (data) {
-        var list = (data && data.matches) || [];
-        var key = String(id).trim();
-        for (var i = 0; i < list.length; i++) {
-          if (String(list[i].contentId).trim() === key) {
-            return list[i].video_url || list[i].dai_url || list[i].pub_url || null;
-          }
-        }
-        return null;
-      })
-      .catch(function () {
-        if (attempt < 2) {
-          return new Promise(function (res) { setTimeout(res, 1500); })
-            .then(function () { return resolveStreamUrl(id, attempt + 1); });
-        }
-        return null;
-      });
-  }
-
-  /* ---------- autoplay helper ---------- */
-  function tryPlay() {
-    var p = video.play();
-    if (p && p.catch) {
-      p.catch(function () {
-        video.muted = true;
-        video.play().catch(function () {});
-      });
-    }
-  }
-
-  /* ---------- unmute on first user gesture ---------- */
-  function armUnmute() {
-    function unmute() {
-      video.muted = false;
-      document.removeEventListener("click", unmute);
-      document.removeEventListener("touchstart", unmute);
-      document.removeEventListener("keydown", unmute);
-    }
-    document.addEventListener("click", unmute);
-    document.addEventListener("touchstart", unmute);
-    document.addEventListener("keydown", unmute);
-  }
-
-  /* ---------- play a stream url ---------- */
-  function play(url) {
-    if (!url) return;
-    currentUrl = url;
-
-    if (window.Hls && Hls.isSupported()) {
-      if (hls) { hls.destroy(); hls = null; }
-
-      hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        backBufferLength: 30,
-        liveSyncDurationCount: 3,
-        manifestLoadingMaxRetry: 4,
-        levelLoadingMaxRetry: 4,
-        fragLoadingMaxRetry: 6
-      });
-
-      hls.loadSource(url);
-      hls.attachMedia(video);
-
-      hls.on(Hls.Events.MANIFEST_PARSED, function () {
-        tryPlay();
-      });
-
-      hls.on(Hls.Events.ERROR, function (evt, data) {
-        if (!data || !data.fatal) return;
-
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          if (retryCount < 3) {
-            retryCount++;
-            hls.startLoad();
-          } else {
-            reloadStream();
-          }
-        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-          if (retryCount < 3) {
-            retryCount++;
-            hls.recoverMediaError();
-          } else {
-            reloadStream();
-          }
-        } else {
-          reloadStream();
-        }
-      });
-
-      return;
-    }
-
-    /* Native HLS (Safari / iOS) */
-    if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      video.src = url;
-      video.addEventListener("loadedmetadata", tryPlay, { once: true });
-      video.load();
-      tryPlay();
-      return;
-    }
-
-    /* Last resort */
-    video.src = url;
-    tryPlay();
-  }
-
-  /* ---------- refresh token / url and restart ---------- */
-  var reloading = false;
-  function reloadStream() {
-    if (reloading) return;
-    reloading = true;
-    retryCount = 0;
-
-    var id = getId();
-    if (!id) { reloading = false; return; }
-
-    setTimeout(function () {
-      resolveStreamUrl(id).then(function (url) {
-        reloading = false;
-        if (url && url !== currentUrl) {
-          play(url);
-        } else if (url) {
-          if (hls) { hls.destroy(); hls = null; }
-          play(url);
-        }
-      });
-    }, 2000);
-  }
-
-  /* ---------- boot ---------- */
-  var id = getId();
-  if (!id) return; /* nothing to play */
-
-  armUnmute();
-
-  resolveStreamUrl(id).then(function (url) {
-    if (url) {
-      play(url);
-    } else {
-      /* id not found yet – keep retrying (json may not be updated) */
-      var tries = 0;
-      var timer = setInterval(function () {
-        tries++;
-        resolveStreamUrl(id).then(function (u) {
-          if (u) { clearInterval(timer); play(u); }
-          else if (tries >= 10) { clearInterval(timer); }
-        });
-      }, 6000);
-    }
+/* ---------------- JSON + match lookup ---------------- */
+function fetchJSON(url){
+  return new Promise(function(res,rej){
+    var x = new XMLHttpRequest();
+    var sep = url.indexOf('?') === -1 ? '?' : '&';
+    x.open('GET', url + sep + '_=' + Date.now(), true);
+    x.timeout = 15000;
+    x.onreadystatechange = function(){
+      if (x.readyState !== 4) return;
+      if (x.status >= 200 && x.status < 300){
+        try { res(JSON.parse(x.responseText)); } catch(e){ rej(e); }
+      } else rej(new Error('HTTP ' + x.status));
+    };
+    x.onerror   = function(){ rej(new Error('Network error')); };
+    x.ontimeout = function(){ rej(new Error('Timeout')); };
+    x.send();
   });
+}
 
-  /* ---------- keep the token fresh while playing ---------- */
-  setInterval(function () {
-    if (!getId()) return;
-    if (video.paused || video.ended) return;
-    if (hls && hls.media && hls.media.readyState >= 2) return; /* healthy */
-  }, 30000);
+function resolveMatch(data){
+  var list = Array.isArray(data) ? data : (Array.isArray(data.matches) ? data.matches : []);
+  for (var i = 0; i < list.length; i++){
+    if (String(list[i].contentId) === String(matchId)) return list[i];
+  }
+  return null;
+}
+
+function getStreamUrl(m){
+  return m.video_url || m.pub_url || m.dai_url || m.hls_url || m.stream_url || null;
+}
+
+/* ---------------- Playback engine ---------------- */
+async function clearEngine(){
+  if (hlsInst){ try{ hlsInst.destroy(); }catch(e){} hlsInst = null; }
+  if (shakaPlayer){ try{ await shakaPlayer.destroy(); }catch(e){} shakaPlayer = null; }
+  try{ vid.pause(); }catch(e){}
+  try{ vid.removeAttribute('src'); vid.src = ''; vid.load(); }catch(e){}
+}
+
+function tryPlay(){
+  if (!userUnmuted) vid.muted = true;
+  var p = vid.play();
+  if (p && p.catch) p.catch(function(){});
+}
+
+async function tryShaka(url, token){
+  if (!window.shaka || !window.shaka.Player) throw new Error('Shaka unavailable');
+  if (!window.shaka._polyfilled){
+    try{ window.shaka.polyfill.installAll(); }catch(e){}
+    window.shaka._polyfilled = true;
+  }
+  if (!window.shaka.Player.isBrowserSupported()) throw new Error('Shaka not supported');
+
+  var p = new window.shaka.Player();
+  try{
+    await p.attach(vid);
+    if (token !== streamGeneration) throw new Error('replaced');
+    shakaPlayer = p;
+    try{
+      p.configure({
+        manifest: { retryParameters: { maxAttempts: 3, baseDelay: 500, backoffFactor: 2, timeout: 12000 } },
+        streaming: {
+          bufferingGoal: 10, rebufferingGoal: 2, bufferBehind: 20,
+          retryParameters: { maxAttempts: 3, baseDelay: 500, backoffFactor: 2, timeout: 15000 }
+        }
+      });
+    }catch(e){}
+    await p.load(url);
+    if (token !== streamGeneration) throw new Error('replaced');
+  }catch(e){
+    try{ await p.destroy(); }catch(x){}
+    if (shakaPlayer === p) shakaPlayer = null;
+    throw e;
+  }
+}
+
+function tryHls(url, token){
+  return new Promise(function(resolve, reject){
+    if (!window.Hls || !Hls.isSupported()) return reject(new Error('HLS.js unavailable'));
+    var settled = false, timer = null, inst;
+    try{
+      inst = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        backBufferLength: 20,
+        manifestLoadingTimeOut: 15000,
+        manifestLoadingMaxRetry: 2,
+        levelLoadingTimeOut: 15000,
+        fragLoadingTimeOut: 20000,
+        capLevelToPlayerSize: true
+      });
+    }catch(e){ return reject(e); }
+
+    hlsInst = inst;
+    timer = setTimeout(function(){ complete(new Error('HLS timeout')); }, 16000);
+
+    function complete(err){
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err); else resolve();
+    }
+
+    inst.on(Hls.Events.MANIFEST_PARSED, function(){
+      if (token !== streamGeneration) return complete(new Error('replaced'));
+      complete();
+    });
+    inst.on(Hls.Events.ERROR, function(evt, data){
+      if (!data || !data.fatal) return;
+      if (!settled){ complete(new Error(data.details || data.type || 'HLS error')); return; }
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR){ try{ inst.startLoad(); }catch(e){} }
+      else if (data.type === Hls.ErrorTypes.MEDIA_ERROR){ try{ inst.recoverMediaError(); }catch(e){} }
+    });
+
+    try{ inst.loadSource(url); inst.attachMedia(vid); }
+    catch(e){ complete(e); }
+  });
+}
+
+function tryNative(url, token){
+  return new Promise(function(resolve, reject){
+    if (!vid.canPlayType('application/vnd.apple.mpegurl') && !vid.canPlayType('video/mp4')){
+      return reject(new Error('Native playback not available'));
+    }
+    var timer = setTimeout(function(){ reject(new Error('Native timeout')); }, 15000);
+    function onMeta(){ clearTimeout(timer); cleanup(); resolve(); }
+    function onErr(){ clearTimeout(timer); cleanup(); reject(new Error('Native error')); }
+    function cleanup(){
+      vid.removeEventListener('loadedmetadata', onMeta);
+      vid.removeEventListener('error', onErr);
+    }
+    vid.addEventListener('loadedmetadata', onMeta);
+    vid.addEventListener('error', onErr);
+    vid.src = url;
+    vid.load();
+  });
+}
+
+async function loadStream(url){
+  var token = ++streamGeneration;
+  await clearEngine();
+  if (token !== streamGeneration) return;
+
+  /* 1) Shaka Player */
+  try{
+    await tryShaka(url, token);
+    if (token !== streamGeneration) return;
+    tryPlay();
+    return;
+  }catch(e){ console.warn('[Shaka]', e.message); }
+
+  /* 2) HLS.js */
+  try{
+    await clearEngine();
+    if (token !== streamGeneration) return;
+    await tryHls(url, token);
+    if (token !== streamGeneration) return;
+    tryPlay();
+    return;
+  }catch(e){ console.warn('[HLS.js]', e.message); }
+
+  /* 3) Native <video> HLS */
+  try{
+    await clearEngine();
+    if (token !== streamGeneration) return;
+    await tryNative(url, token);
+    if (token !== streamGeneration) return;
+    tryPlay();
+    return;
+  }catch(e){ console.warn('[Native]', e.message); }
+
+  console.error('All playback engines failed for', url);
+}
+
+/* ---------------- Unmute on first user gesture ---------------- */
+function armUnmute(){
+  function unmute(){
+    userUnmuted = true;
+    vid.muted = false;
+    document.removeEventListener('click', unmute);
+    document.removeEventListener('touchstart', unmute);
+    document.removeEventListener('keydown', unmute);
+  }
+  document.addEventListener('click', unmute);
+  document.addEventListener('touchstart', unmute);
+  document.addEventListener('keydown', unmute);
+}
+
+/* ---------------- Boot ---------------- */
+armUnmute();
+
+fetchJSON(JSON_URL).then(function(data){
+  var m = resolveMatch(data);
+  if (!m){ console.error('Match not found for id:', matchId); return; }
+  var url = getStreamUrl(m);
+  if (!url){ console.error('No stream URL for match:', matchId); return; }
+  loadStream(url);
+}).catch(function(e){
+  console.error('Failed to load feed:', e.message);
+});
 
 })();
 </script>

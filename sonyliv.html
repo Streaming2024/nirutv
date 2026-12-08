@@ -2,338 +2,428 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>Live</title>
+<title>SonyLIV Live Matches</title>
 <style>
-  html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden}
-  #vid{display:block;width:100%;height:100%;background:#000;object-fit:contain;outline:none}
+  :root{
+    --bg:#07080d;
+    --card:#12141d;
+    --card-hi:#1a1d2a;
+    --stroke:rgba(255,255,255,.08);
+    --text:#eef1f8;
+    --muted:#8b93a7;
+    --accent:#7c5cff;
+    --live:#ff2d55;
+    --radius:14px;
+  }
+
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+    min-height:100%;
+    padding-bottom:env(safe-area-inset-bottom,0px);
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ---------------- Header ---------------- */
+  .wrap{max-width:1280px;margin:0 auto;padding:0 14px}
+
+  header{
+    position:sticky;top:0;z-index:50;
+    background:rgba(7,8,13,.86);
+    backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--stroke);
+  }
+
+  .head-top{
+    display:flex;align-items:center;gap:10px;
+    padding:14px 0 10px;
+  }
+
+  .logo{
+    width:30px;height:30px;border-radius:9px;flex:none;
+    background:linear-gradient(135deg,#7c5cff,#ff2d55);
+    display:flex;align-items:center;justify-content:center;
+    font-size:15px;font-weight:800;color:#fff;
+  }
+
+  h1{
+    margin:0;font-size:17px;font-weight:700;letter-spacing:.2px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  h1 small{display:block;font-size:11px;font-weight:500;color:var(--muted);letter-spacing:0;margin-top:2px}
+
+  .spacer{flex:1}
+
+  .refresh{
+    flex:none;display:flex;align-items:center;gap:6px;
+    padding:8px 13px;border-radius:999px;cursor:pointer;
+    background:var(--card-hi);border:1px solid var(--stroke);
+    color:var(--text);font:600 12px/1 inherit;
+  }
+  .refresh:active{transform:scale(.96)}
+  .refresh.spin svg{animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* ---------------- Tabs ---------------- */
+  .tabs{
+    display:flex;gap:8px;overflow-x:auto;padding:0 0 12px;
+    scrollbar-width:none;-ms-overflow-style:none;
+  }
+  .tabs::-webkit-scrollbar{display:none}
+
+  .tab{
+    flex:none;display:flex;align-items:center;gap:7px;
+    padding:9px 16px;border-radius:999px;cursor:pointer;
+    background:var(--card);border:1px solid var(--stroke);
+    color:var(--muted);font:600 13px/1 inherit;
+    white-space:nowrap;transition:all .18s ease;
+  }
+  .tab:active{transform:scale(.96)}
+  .tab.active{
+    background:linear-gradient(135deg,#7c5cff,#5a3cff);
+    border-color:transparent;color:#fff;
+    box-shadow:0 4px 18px rgba(124,92,255,.4);
+  }
+  .tab .n{
+    font-size:11px;font-weight:700;padding:2px 6px;border-radius:999px;
+    background:rgba(255,255,255,.08);color:inherit;
+  }
+  .tab.active .n{background:rgba(0,0,0,.22)}
+
+  /* ---------------- Grid ---------------- */
+  main{padding:16px 0 40px}
+
+  .grid{
+    display:grid;gap:14px;
+    grid-template-columns:repeat(auto-fill,minmax(160px,1fr));
+  }
+  @media(min-width:760px){
+    .grid{grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:16px}
+  }
+
+  .card{
+    display:flex;flex-direction:column;
+    text-decoration:none;color:inherit;
+    background:var(--card);border:1px solid var(--stroke);
+    border-radius:var(--radius);overflow:hidden;
+    transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;
+    outline:none;
+  }
+  .card:hover{transform:translateY(-3px);border-color:rgba(124,92,255,.55);box-shadow:0 10px 26px rgba(0,0,0,.5)}
+  .card:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px rgba(124,92,255,.35)}
+  .card:active{transform:translateY(-1px) scale(.99)}
+
+  .thumb{
+    position:relative;width:100%;aspect-ratio:16/9;
+    background:linear-gradient(135deg,#1b1f2e,#0d1018);
+    overflow:hidden;
+  }
+  .thumb img{
+    width:100%;height:100%;object-fit:cover;display:block;
+    transition:transform .3s ease,opacity .3s ease;
+  }
+  .card:hover .thumb img{transform:scale(1.05)}
+
+  .badge{
+    position:absolute;top:8px;left:8px;
+    display:flex;align-items:center;gap:5px;
+    padding:4px 9px;border-radius:999px;
+    font-size:10px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;
+    color:#fff;background:rgba(0,0,0,.65);
+    backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
+  }
+  .badge.live{background:var(--live)}
+  .badge.live i{
+    width:6px;height:6px;border-radius:50%;background:#fff;flex:none;
+    animation:blink 1.2s ease-in-out infinite;
+  }
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+  .play{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    opacity:0;transition:opacity .2s ease;
+    background:radial-gradient(circle at center,rgba(0,0,0,.35),rgba(0,0,0,.05));
+  }
+  .card:hover .play{opacity:1}
+  .play span{
+    width:42px;height:42px;border-radius:50%;
+    background:rgba(255,255,255,.92);color:#000;
+    display:flex;align-items:center;justify-content:center;
+    font-size:15px;padding-left:3px;
+    box-shadow:0 4px 18px rgba(0,0,0,.45);
+  }
+
+  .body{padding:10px 11px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
+
+  .title{
+    font-size:13px;font-weight:600;line-height:1.35;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+    overflow:hidden;
+  }
+
+  .meta{
+    margin-top:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+    font-size:10.5px;color:var(--muted);font-weight:600;
+  }
+  .meta .dot{width:3px;height:3px;border-radius:50%;background:var(--muted);flex:none;opacity:.6}
+
+  /* ---------------- States ---------------- */
+  .state{
+    text-align:center;padding:60px 20px;color:var(--muted);font-size:14px;line-height:1.6;
+  }
+  .state .big{font-size:34px;display:block;margin-bottom:12px;opacity:.6}
+
+  @media(max-width:420px){
+    h1{font-size:15px}
+    .tab{padding:8px 13px;font-size:12px}
+  }
 </style>
-<script src="https://cdn.jsdelivr.net/npm/shaka-player@4.16.2/dist/shaka-player.compiled.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
 </head>
 <body>
-<video id="vid" autoplay playsinline controls preload="auto"></video>
+
+<header>
+  <div class="wrap">
+    <div class="head-top">
+      <div class="logo">S</div>
+      <h1>SonyLIV Live Matches<small id="updated">Loading…</small></h1>
+      <div class="spacer"></div>
+      <button class="refresh" id="refreshBtn" type="button" aria-label="Refresh">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>
+        </svg>
+        Refresh
+      </button>
+    </div>
+    <div class="tabs" id="tabs"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="grid" id="grid"></div>
+  <div class="state" id="state" hidden></div>
+</main>
+
 <script>
-(function(){
-'use strict';
+(function () {
+  'use strict';
 
-var JSON_URL = 'https://raw.githubusercontent.com/drmlive/sliv-live-events/refs/heads/main/sonyliv.json';
-var params   = new URLSearchParams(location.search);
-var idp      = params.get('id') || '';
-var matchId  = idp.replace(/_px$/i, '');   /* keep _ENG suffix */
+  var JSON_URL    = 'https://raw.githubusercontent.com/drmlive/sliv-live-events/refs/heads/main/sonyliv.json';
+  var PLAYER_BASE = 'https://yonotv.pages.dev/sonyplay?id=';
+  var AUTO_REFRESH_MS = 60000;
 
-if (!matchId) return;
+  var gridEl    = document.getElementById('grid');
+  var tabsEl    = document.getElementById('tabs');
+  var stateEl   = document.getElementById('state');
+  var updatedEl = document.getElementById('updated');
+  var refreshBtn= document.getElementById('refreshBtn');
 
-var vid = document.getElementById('vid');
-var shakaPlayer = null;
-var hlsInst     = null;
-var streamGeneration = 0;
+  var allMatches   = [];
+  var currentFilter = 'all';
+  var lastStamp     = null;
+  var loading       = false;
 
-/* ---------- FORCE UNMUTE (always sound) ---------- */
-function forceUnmute(){
-  try { if (vid.muted) vid.muted = false; } catch(e){}
-}
-
-/* Auto-unmute enforcement — guarantees sound is always on */
-vid.addEventListener('play',    forceUnmute);
-vid.addEventListener('playing', forceUnmute);
-setInterval(forceUnmute, 3000);
-
-/* ---------- JSON ---------- */
-function fetchJSON(url){
-  return new Promise(function(res, rej){
-    var x = new XMLHttpRequest();
-    var sep = url.indexOf('?') === -1 ? '?' : '&';
-    x.open('GET', url + sep + '_=' + Date.now(), true);
-    x.timeout = 15000;
-    x.onreadystatechange = function(){
-      if (x.readyState !== 4) return;
-      if (x.status >= 200 && x.status < 300){
-        try { res(JSON.parse(x.responseText)); } catch(e){ rej(e); }
-      } else rej(new Error('HTTP ' + x.status));
-    };
-    x.onerror   = function(){ rej(new Error('Network error')); };
-    x.ontimeout = function(){ rej(new Error('Timeout')); };
-    x.send();
-  });
-}
-
-function resolveMatch(data){
-  var list = Array.isArray(data) ? data : (Array.isArray(data.matches) ? data.matches : []);
-  for (var i = 0; i < list.length; i++){
-    if (String(list[i].contentId) === String(matchId)) return list[i];
+  /* -------------------- helpers -------------------- */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
   }
-  return null;
-}
 
-function getStreamUrl(m){
-  return m.video_url || m.pub_url || m.dai_url || m.hls_url || m.stream_url || null;
-}
+  function cleanTitle(m) {
+    var t = m.match_name || m.event_name || 'Untitled match';
+    return String(t).replace(/^Upcoming\s*[-–]\s*/i, '').trim();
+  }
 
-/* ---------- Engine cleanup ---------- */
-async function clearEngine(){
-  var oldHls = hlsInst, oldShaka = shakaPlayer;
-  hlsInst = null; shakaPlayer = null;
-  if (oldHls)   { try{ oldHls.destroy(); }catch(e){} }
-  if (oldShaka) { try{ await oldShaka.destroy(); }catch(e){} }
-  try{ vid.pause(); }catch(e){}
-  try{ vid.removeAttribute('src'); vid.src = ''; vid.load(); }catch(e){}
-}
+  function setStatus(msg, icon) {
+    if (!msg) { stateEl.hidden = true; stateEl.innerHTML = ''; return; }
+    stateEl.hidden = false;
+    stateEl.innerHTML = (icon ? '<span class="big">' + icon + '</span>' : '') + esc(msg);
+  }
 
-/* ---------- Wait for actual playback (UNMUTED) ---------- */
-function waitForPlaying(timeout){
-  return new Promise(function(resolve, reject){
-    if (!vid.paused && vid.readyState >= 2){ forceUnmute(); return resolve(); }
-    var done = false, timer = null, waitingGesture = false;
+  /* -------------------- data -------------------- */
+  function fetchData() {
+    return fetch(JSON_URL + '?_=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      });
+  }
 
-    function cleanup(){
-      if (timer) clearTimeout(timer);
-      vid.removeEventListener('playing', onPlaying);
-      vid.removeEventListener('error',   onError);
-      document.removeEventListener('click', onGesture, true);
-      document.removeEventListener('touchstart', onGesture, true);
-      document.removeEventListener('keydown', onGesture, true);
-    }
-    function finish(err){ if (done) return; done = true; cleanup(); err ? reject(err) : resolve(); }
-    function onPlaying(){ forceUnmute(); finish(); }
-    function onError(){
-      var code = vid.error && vid.error.code ? 'Media error ' + vid.error.code : 'Media error';
-      finish(new Error(code));
-    }
-    function onGesture(){
-      if (done) return;
-      forceUnmute();
-      var p = vid.play();
-      if (p && p.catch) p.catch(function(){});
-    }
+  function normalize(data) {
+    var list = Array.isArray(data) ? data
+             : (data && Array.isArray(data.matches) ? data.matches : []);
 
-    vid.addEventListener('playing', onPlaying);
-    vid.addEventListener('error',   onError);
-
-    timer = setTimeout(function(){
-      if (waitingGesture) return;   /* don't time out while waiting for gesture */
-      finish(new Error('Playback did not start within ' + timeout + 'ms'));
-    }, timeout);
-
-    /* FORCE UNMUTED — always sound */
-    forceUnmute();
-
-    var p = vid.play();
-    if (p && typeof p.catch === 'function'){
-      p.catch(function(e){
-        if (e && (e.name === 'NotAllowedError' || e.name === 'NotSupportedError' ||
-                  /gesture|interaction/i.test(e.message || ''))){
-          /* Autoplay with sound blocked → wait for first gesture, retry unmuted */
-          waitingGesture = true;
-          if (timer) { clearTimeout(timer); timer = null; }
-          document.addEventListener('click', onGesture, true);
-          document.addEventListener('touchstart', onGesture, true);
-          document.addEventListener('keydown', onGesture, true);
-        } else {
-          finish(new Error((e && e.message) || 'play() rejected'));
-        }
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (!m || m.contentId == null || m.contentId === '') continue;
+      out.push({
+        contentId : String(m.contentId),
+        title     : cleanTitle(m),
+        league    : String(m.event_name || '').replace(/^Upcoming\s*[-–]\s*/i, '').trim(),
+        thumb     : m.src || '',
+        category  : String(m.event_category || 'Other').trim(),
+        channel   : String(m.broadcast_channel || '').trim(),
+        lang      : String(m.audioLanguageName || '').trim(),
+        live      : m.isLive === true
       });
     }
-  });
-}
 
-/* ---------- Shaka ---------- */
-async function tryShaka(url, token){
-  if (!window.shaka || !window.shaka.Player) throw new Error('Shaka unavailable');
-  if (!window.shaka._polyfilled){
-    try{ window.shaka.polyfill.installAll(); }catch(e){}
-    window.shaka._polyfilled = true;
+    /* live matches first, otherwise keep source order */
+    out.sort(function (a, b) {
+      if (a.live !== b.live) return a.live ? -1 : 1;
+      return 0;
+    });
+    return out;
   }
-  if (!window.shaka.Player.isBrowserSupported()) throw new Error('Shaka not supported');
 
-  var p = new window.shaka.Player();
-  var shakaErr = null;
-  function onErr(ev){
-    var d = ev && ev.detail ? ev.detail : ev;
-    shakaErr = new Error('Shaka ' + (d && d.code ? d.code : 'error'));
-  }
-  try{
-    p.addEventListener('error', onErr);
-    await p.attach(vid);
-    if (token !== streamGeneration) throw new Error('replaced');
-    shakaPlayer = p;
+  /* -------------------- tabs -------------------- */
+  var PREFERRED = ['cricket', 'football', 'fight sports'];
 
-    try{
-      p.configure({
-        manifest: { retryParameters: { maxAttempts: 3, baseDelay: 500, backoffFactor: 2, timeout: 12000 } },
-        streaming: {
-          bufferingGoal: 10, rebufferingGoal: 2, bufferBehind: 20,
-          retryParameters: { maxAttempts: 3, baseDelay: 500, backoffFactor: 2, timeout: 15000 }
-        }
-      });
-      var net = p.getNetworkingEngine();
-      if (net && net.registerRequestFilter){
-        net.registerRequestFilter(function(type, request){
-          request.headers = request.headers || {};
-          request.headers.Accept = request.headers.Accept || '*/*';
+  function buildTabs() {
+    var seen = {}, cats = [];
+    allMatches.forEach(function (m) {
+      var c = m.category;
+      if (!c) return;
+      var k = c.toLowerCase();
+      if (!seen[k]) { seen[k] = true; cats.push(c); }
+    });
+
+    cats.sort(function (a, b) {
+      var ia = PREFERRED.indexOf(a.toLowerCase());
+      var ib = PREFERRED.indexOf(b.toLowerCase());
+      if (ia === -1 && ib === -1) return a.localeCompare(b);
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
+    });
+
+    var items = [{ key: 'all', label: 'All' }];
+    cats.forEach(function (c) { items.push({ key: c.toLowerCase(), label: c }); });
+
+    /* keep current filter if it still exists */
+    var exists = items.some(function (it) { return it.key === currentFilter; });
+    if (!exists) currentFilter = 'all';
+
+    var html = '';
+    items.forEach(function (it) {
+      var count = it.key === 'all'
+        ? allMatches.length
+        : allMatches.filter(function (m) { return m.category.toLowerCase() === it.key; }).length;
+
+      html += '<button type="button" class="tab' + (it.key === currentFilter ? ' active' : '') +
+              '" data-key="' + esc(it.key) + '">' +
+              esc(it.label) + '<span class="n">' + count + '</span></button>';
+    });
+
+    tabsEl.innerHTML = html;
+
+    Array.prototype.forEach.call(tabsEl.querySelectorAll('.tab'), function (btn) {
+      btn.addEventListener('click', function () {
+        currentFilter = btn.getAttribute('data-key');
+        Array.prototype.forEach.call(tabsEl.querySelectorAll('.tab'), function (b) {
+          b.classList.toggle('active', b === btn);
         });
-      }
-    }catch(e){}
-
-    await p.load(url);
-    if (token !== streamGeneration) throw new Error('replaced');
-    if (shakaErr) throw shakaErr;
-
-    await waitForPlaying(15000);
-    if (token !== streamGeneration) throw new Error('replaced');
-    if (shakaErr) throw shakaErr;
-  }catch(e){
-    try{ p.removeEventListener('error', onErr); }catch(x){}
-    try{ await p.destroy(); }catch(x){}
-    if (shakaPlayer === p) shakaPlayer = null;
-    throw e;
-  }
-}
-
-/* ---------- HLS.js ---------- */
-function tryHls(url, token){
-  return new Promise(function(resolve, reject){
-    if (!window.Hls || !Hls.isSupported()) return reject(new Error('HLS.js unavailable'));
-    var inst;
-    try{
-      inst = new Hls({
-        enableWorker: true, lowLatencyMode: false, backBufferLength: 20,
-        manifestLoadingTimeOut: 15000, manifestLoadingMaxRetry: 2,
-        levelLoadingTimeOut: 15000, fragLoadingTimeOut: 20000,
-        capLevelToPlayerSize: true
+        render();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       });
-    }catch(e){ return reject(e); }
-
-    hlsInst = inst;
-    var settled = false, timer = null, fatalErr = null;
-
-    function complete(err){
-      if (settled) return;
-      settled = true; clearTimeout(timer);
-      if (err) reject(err); else resolve();
-    }
-
-    timer = setTimeout(function(){ complete(new Error('HLS manifest timeout')); }, 16000);
-
-    inst.on(Hls.Events.MANIFEST_PARSED, function(){
-      if (token !== streamGeneration) return complete(new Error('replaced'));
-      waitForPlaying(15000).then(function(){
-        if (fatalErr) return complete(fatalErr);
-        complete();
-      }).catch(function(e){ complete(e); });
     });
-    inst.on(Hls.Events.ERROR, function(evt, data){
-      if (!data || !data.fatal) return;
-      fatalErr = new Error(data.details || data.type || 'HLS fatal');
-      if (!settled){ complete(fatalErr); return; }
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR){ try{ inst.startLoad(); }catch(e){} }
-      else if (data.type === Hls.ErrorTypes.MEDIA_ERROR){ try{ inst.recoverMediaError(); }catch(e){} }
+  }
+
+  /* -------------------- render -------------------- */
+  function render() {
+    var list = allMatches.filter(function (m) {
+      return currentFilter === 'all' || m.category.toLowerCase() === currentFilter;
     });
 
-    try{ inst.loadSource(url); inst.attachMedia(vid); }
-    catch(e){ complete(e); }
-  });
-}
-
-/* ---------- Native ---------- */
-function tryNative(url, token){
-  return new Promise(function(resolve, reject){
-    if (!vid.canPlayType('application/vnd.apple.mpegurl') && !vid.canPlayType('video/mp4')){
-      return reject(new Error('Native playback not available'));
+    if (!list.length) {
+      gridEl.innerHTML = '';
+      setStatus('No matches in this category right now.', '📺');
+      return;
     }
-    var timer = setTimeout(function(){ cleanup(); reject(new Error('Native timeout')); }, 15000);
-    function cleanup(){
-      clearTimeout(timer);
-      vid.removeEventListener('loadedmetadata', onMeta);
-      vid.removeEventListener('error', onErr);
-    }
-    function onMeta(){
-      waitForPlaying(15000).then(function(){ cleanup(); resolve(); })
-                           .catch(function(e){ cleanup(); reject(e); });
-    }
-    function onErr(){ cleanup(); reject(new Error('Native error')); }
-    vid.addEventListener('loadedmetadata', onMeta);
-    vid.addEventListener('error', onErr);
-    vid.src = url;
-    vid.load();
-  });
-}
+    setStatus('');
 
-/* ---------- Orchestrate ---------- */
-async function loadStream(url){
-  var token = ++streamGeneration;
-  await clearEngine();
-  if (token !== streamGeneration) return;
+    var html = '';
+    list.forEach(function (m) {
+      var href = PLAYER_BASE + encodeURIComponent(m.contentId);
 
-  try{
-    await tryShaka(url, token);
-    if (token !== streamGeneration) return;
-    console.log('[OK] Shaka');
-    return;
-  }catch(e){ console.warn('[Shaka]', e.message); }
+      var metaParts = [];
+      if (m.channel) metaParts.push('<span>' + esc(m.channel) + '</span>');
+      if (m.lang)    metaParts.push('<span class="dot"></span><span>' + esc(m.lang) + '</span>');
 
-  if (token !== streamGeneration) return;
-  await clearEngine();
-  if (token !== streamGeneration) return;
+      html +=
+        '<a class="card" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' +
+          '<div class="thumb">' +
+            (m.thumb
+              ? '<img src="' + esc(m.thumb) + '" alt="" loading="lazy" decoding="async" ' +
+                'referrerpolicy="no-referrer" onerror="this.style.display=\'none\'">'
+              : '') +
+            (m.live
+              ? '<span class="badge live"><i></i>LIVE</span>'
+              : '<span class="badge">UPCOMING</span>') +
+            '<div class="play"><span>▶</span></div>' +
+          '</div>' +
+          '<div class="body">' +
+            '<div class="title">' + esc(m.title) + '</div>' +
+            '<div class="meta">' + metaParts.join('') + '</div>' +
+          '</div>' +
+        '</a>';
+    });
 
-  try{
-    await tryHls(url, token);
-    if (token !== streamGeneration) return;
-    console.log('[OK] HLS.js');
-    return;
-  }catch(e){ console.warn('[HLS.js]', e.message); }
-
-  if (token !== streamGeneration) return;
-  await clearEngine();
-  if (token !== streamGeneration) return;
-
-  try{
-    await tryNative(url, token);
-    if (token !== streamGeneration) return;
-    console.log('[OK] Native');
-    return;
-  }catch(e){ console.warn('[Native]', e.message); }
-
-  throw new Error('All playback engines failed');
-}
-
-/* ---------- Boot with retry (refetches JSON to get a fresh signed URL) ---------- */
-async function boot(attempt){
-  attempt = attempt || 0;
-  try{
-    var data = await fetchJSON(JSON_URL);
-    var m = resolveMatch(data);
-    if (!m) throw new Error('Match not found: ' + matchId);
-    var url = getStreamUrl(m);
-    if (!url) throw new Error('No stream URL for this match');
-    await loadStream(url);
-  }catch(e){
-    console.error('[boot ' + attempt + ']', e.message);
-    if (attempt < 2){
-      await new Promise(function(r){ setTimeout(r, 2500); });
-      return boot(attempt + 1);
-    }
-    console.error('Gave up after 3 attempts');
+    gridEl.innerHTML = html;
   }
-}
 
-/* ---------- First-gesture unmute (backup safety net) ---------- */
-function armUnmute(){
-  function unmute(){
-    forceUnmute();
-    document.removeEventListener('click', unmute);
-    document.removeEventListener('touchstart', unmute);
-    document.removeEventListener('keydown', unmute);
+  /* -------------------- load -------------------- */
+  function load(showSpinner) {
+    if (loading) return;
+    loading = true;
+    if (showSpinner) refreshBtn.classList.add('spin');
+
+    fetchData().then(function (data) {
+      var stamp = data && data['last update time'] ? String(data['last update time']) : '';
+
+      /* nothing changed since last fetch → skip re-render */
+      if (stamp && stamp === lastStamp && allMatches.length) {
+        updatedEl.textContent = 'Updated: ' + stamp;
+        return;
+      }
+      lastStamp = stamp;
+
+      allMatches = normalize(data);
+      updatedEl.textContent = stamp ? 'Updated: ' + stamp : 'Live schedule';
+      buildTabs();
+      render();
+    }).catch(function (e) {
+      if (!allMatches.length) {
+        gridEl.innerHTML = '';
+        setStatus('Could not load matches.\n' + e.message, '⚠️');
+        updatedEl.textContent = 'Load failed';
+      }
+    }).then(function () {
+      loading = false;
+      refreshBtn.classList.remove('spin');
+    });
   }
-  document.addEventListener('click', unmute);
-  document.addEventListener('touchstart', unmute);
-  document.addEventListener('keydown', unmute);
-}
 
-armUnmute();
-boot(0);
+  refreshBtn.addEventListener('click', function () {
+    lastStamp = null;           /* force re-render on manual refresh */
+    load(true);
+  });
 
+  /* keep the list fresh (live/upcoming flags change often) */
+  setInterval(function () { load(false); }, AUTO_REFRESH_MS);
+
+  /* re-check when the tab becomes visible again */
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) load(false);
+  });
+
+  load(true);
 })();
 </script>
 </body>

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Live</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #000;
+    overflow: hidden;
+  }
+  #video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: #000;
+    object-fit: contain;
+    outline: none;
+  }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+</head>
+<body>
+<video id="video" playsinline webkit-playsinline controls autoplay preload="auto"></video>
+
+<script>
+(function () {
+  "use strict";
+
+  var JSON_URL = "https://raw.githubusercontent.com/drmlive/sliv-live-events/refs/heads/main/sonyliv.json";
+
+  var video = document.getElementById("video");
+  var hls = null;
+  var currentUrl = null;
+  var retryCount = 0;
+
+  /* ---------- get ?id= from URL ---------- */
+  function getId() {
+    var p = new URLSearchParams(window.location.search);
+    return p.get("id") || p.get("contentId") || p.get("contentid") || p.get("ID");
+  }
+
+  /* ---------- fetch json and resolve stream url ---------- */
+  function resolveStreamUrl(id, attempt) {
+    attempt = attempt || 0;
+    var url = JSON_URL + (JSON_URL.indexOf("?") > -1 ? "&" : "?") + "_=" + Date.now();
+
+    return fetch(url, { cache: "no-store" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        var list = (data && data.matches) || [];
+        var key = String(id).trim();
+        for (var i = 0; i < list.length; i++) {
+          if (String(list[i].contentId).trim() === key) {
+            return list[i].video_url || list[i].dai_url || list[i].pub_url || null;
+          }
+        }
+        return null;
+      })
+      .catch(function () {
+        if (attempt < 2) {
+          return new Promise(function (res) { setTimeout(res, 1500); })
+            .then(function () { return resolveStreamUrl(id, attempt + 1); });
+        }
+        return null;
+      });
+  }
+
+  /* ---------- autoplay helper ---------- */
+  function tryPlay() {
+    var p = video.play();
+    if (p && p.catch) {
+      p.catch(function () {
+        video.muted = true;
+        video.play().catch(function () {});
+      });
+    }
+  }
+
+  /* ---------- unmute on first user gesture ---------- */
+  function armUnmute() {
+    function unmute() {
+      video.muted = false;
+      document.removeEventListener("click", unmute);
+      document.removeEventListener("touchstart", unmute);
+      document.removeEventListener("keydown", unmute);
+    }
+    document.addEventListener("click", unmute);
+    document.addEventListener("touchstart", unmute);
+    document.addEventListener("keydown", unmute);
+  }
+
+  /* ---------- play a stream url ---------- */
+  function play(url) {
+    if (!url) return;
+    currentUrl = url;
+
+    if (window.Hls && Hls.isSupported()) {
+      if (hls) { hls.destroy(); hls = null; }
+
+      hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: true,
+        backBufferLength: 30,
+        liveSyncDurationCount: 3,
+        manifestLoadingMaxRetry: 4,
+        levelLoadingMaxRetry: 4,
+        fragLoadingMaxRetry: 6
+      });
+
+      hls.loadSource(url);
+      hls.attachMedia(video);
+
+      hls.on(Hls.Events.MANIFEST_PARSED, function () {
+        tryPlay();
+      });
+
+      hls.on(Hls.Events.ERROR, function (evt, data) {
+        if (!data || !data.fatal) return;
+
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          if (retryCount < 3) {
+            retryCount++;
+            hls.startLoad();
+          } else {
+            reloadStream();
+          }
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          if (retryCount < 3) {
+            retryCount++;
+            hls.recoverMediaError();
+          } else {
+            reloadStream();
+          }
+        } else {
+          reloadStream();
+        }
+      });
+
+      return;
+    }
+
+    /* Native HLS (Safari / iOS) */
+    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.src = url;
+      video.addEventListener("loadedmetadata", tryPlay, { once: true });
+      video.load();
+      tryPlay();
+      return;
+    }
+
+    /* Last resort */
+    video.src = url;
+    tryPlay();
+  }
+
+  /* ---------- refresh token / url and restart ---------- */
+  var reloading = false;
+  function reloadStream() {
+    if (reloading) return;
+    reloading = true;
+    retryCount = 0;
+
+    var id = getId();
+    if (!id) { reloading = false; return; }
+
+    setTimeout(function () {
+      resolveStreamUrl(id).then(function (url) {
+        reloading = false;
+        if (url && url !== currentUrl) {
+          play(url);
+        } else if (url) {
+          if (hls) { hls.destroy(); hls = null; }
+          play(url);
+        }
+      });
+    }, 2000);
+  }
+
+  /* ---------- boot ---------- */
+  var id = getId();
+  if (!id) return; /* nothing to play */
+
+  armUnmute();
+
+  resolveStreamUrl(id).then(function (url) {
+    if (url) {
+      play(url);
+    } else {
+      /* id not found yet – keep retrying (json may not be updated) */
+      var tries = 0;
+      var timer = setInterval(function () {
+        tries++;
+        resolveStreamUrl(id).then(function (u) {
+          if (u) { clearInterval(timer); play(u); }
+          else if (tries >= 10) { clearInterval(timer); }
+        });
+      }, 6000);
+    }
+  });
+
+  /* ---------- keep the token fresh while playing ---------- */
+  setInterval(function () {
+    if (!getId()) return;
+    if (video.paused || video.ended) return;
+    if (hls && hls.media && hls.media.readyState >= 2) return; /* healthy */
+  }, 30000);
+
+})();
+</script>
+</body>
+</html>

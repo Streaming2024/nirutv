@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>LIVE Page</title>
+     <script src="/click.js"></script>
+<link href="https://dns-tv.pages.dev/logo/favicon.png" rel="icon" type="image/x-icon"/>
+<style>
+    :root {
+        --bg-color: #f5f5f5;
+        --text-color: #333;
+        --container-bg: #ffffff;
+        --header-bg: #ffffff;
+        --notice-bg: #e0e0e0;
+        --disclaimer-bg: #d4d2cb;
+        --btn-primary: #ff0011;
+        --btn-secondary: #007BFF;
+        --btn-text: white;
+        --shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+
+    .dark-mode {
+        --bg-color: #1a1a1a;
+        --text-color: #f0f0f0;
+        --container-bg: #2d2d2d;
+        --header-bg: #2d2d2d;
+        --notice-bg: #444;
+        --disclaimer-bg: #3c3c3c;
+        --btn-primary: #ff5252;
+        --btn-secondary: #4a8eff;
+        --btn-text: #f0f0f0;
+        --shadow: 0 2px 10px rgba(0,0,0,0.3);
+    }
+
+    body {
+        font-family: Arial, sans-serif;
+        margin: 0;
+        padding: 0;
+        background: var(--bg-color);
+        color: var(--text-color);
+        text-align: center;
+        touch-action: manipulation;
+        transition: background 0.3s ease, color 0.3s ease;
+    }
+    
+    .container {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 15px;
+        background: var(--container-bg);
+        border-radius: 12px;
+        box-shadow: var(--shadow);
+        transition: background 0.3s ease;
+    }
+    
+    .header {
+        margin-bottom: 10px;
+        text-align: center;
+        padding: 10px;
+        background: var(--header-bg);
+        border-radius: 10px;
+        transition: background 0.3s ease;
+    }
+    
+    .header-image {
+        max-width: 100%;
+        height: auto;
+        display: block;
+        margin: 0 auto;
+        max-height: 80px;
+    }
+    
+    .top-controls {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        margin: 10px 0;
+        flex-wrap: wrap;
+    }
+    
+    .control-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--btn-primary);
+        color: var(--btn-text);
+        border: none;
+        padding: 8px 15px;
+        font-size: 14px;
+        border-radius: 20px;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        box-shadow: var(--shadow);
+        min-width: 110px;
+    }
+    
+    .control-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+    }
+    
+    .control-btn i {
+        margin-right: 6px;
+        font-size: 16px;
+    }
+    
+    .theme-toggle {
+        background: var(--btn-secondary);
+    }
+    
+    .notice {
+        background: var(--notice-bg);
+        padding: 10px;
+        border-radius: 8px;
+        margin: 10px 0 15px;
+        font-size: 14px;
+        transition: background 0.3s ease;
+    }
+    
+    .video-container {
+        position: relative;
+        background: #000;
+        margin: 15px auto;
+        border-radius: 8px;
+        overflow: hidden;
+        aspect-ratio: 16 / 9;
+        box-shadow: var(--shadow);
+    }
+    
+    .video-container iframe {
+        width: 100%;
+        height: 100%;
+        border: none;
+    }
+    
+    .fullscreen-btn {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        background: red;
+        color: white;
+        border: none;
+        padding: 6px 10px;
+        font-size: 12px;
+        cursor: pointer;
+        border-radius: 20px;
+        z-index: 10;
+        transition: opacity 0.3s ease;
+        opacity: 0.85;
+    }
+    
+    .fullscreen-btn:hover {
+        opacity: 1;
+    }
+    
+    .chat-control {
+        margin: 15px 0;
+    }
+    
+    .chat-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--btn-secondary);
+        color: var(--btn-text);
+        border: none;
+        padding: 10px 20px;
+        font-size: 16px;
+        border-radius: 20px;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        box-shadow: var(--shadow);
+        min-width: 140px;
+    }
+    
+    .chat-btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+    }
+    
+    .chat-btn i {
+        margin-right: 8px;
+        font-size: 16px;
+    }
+    
+    #chat-frame {
+        width: 100%;
+        height: 400px;
+        border: none;
+        margin: 10px 0;
+        border-radius: 8px;
+        box-shadow: var(--shadow);
+        display: none;
+    }
+    
+    .disclaimer {
+        margin: 20px 0 10px;
+        padding: 20px;
+        background: var(--disclaimer-bg);
+        border-radius: 8px;
+        text-align: left;
+        font-size: 14px;
+        line-height: 1.5;
+        transition: background 0.3s ease;
+    }
+    
+    .disclaimer strong {
+        display: block;
+        font-size: 16px;
+        margin-bottom: 10px;
+        text-align: center;
+    }
+    
+    .disclaimer p {
+        margin: 8px 0;
+    }
+    
+    .disclaimer b {
+        color: var(--text-color);
+    }
+    
+    :-webkit-full-screen { width: 100%; height: 100%; background: black; }
+    :-moz-full-screen    { width: 100%; height: 100%; background: black; }
+    :-ms-fullscreen      { width: 100%; height: 100%; background: black; }
+    :fullscreen          { width: 100%; height: 100%; background: black; }
+    
+    @media screen and (orientation: landscape) {
+        .video-container {
+            max-width: 100%;
+            max-height: 80vh;
+        }
+    }
+    
+    .adb {
+        display: none;
+        position: fixed;
+        width: 100%;
+        height: 100%;
+        left: 0;
+        top: 0;
+        background: rgba(51, 51, 51, 0.9);
+        z-index: 10000;
+        text-align: center;
+        color: #111;
+    }
+
+    .adbs {
+        margin: 0 auto;
+        width: auto;
+        min-width: 400px;
+        position: fixed;
+        z-index: 99999;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        padding: 20px 30px 30px;
+        background: rgba(255, 255, 255, 0.9);
+        border-radius: 12px;
+    }
+    
+    .adbs h3 {
+        color: #ff0011;
+        margin-top: 0;
+    }
+    
+    /* Toast notification (used for iOS fullscreen hint) */
+    .toast {
+        position: fixed;
+        left: 50%;
+        bottom: 30px;
+        transform: translateX(-50%) translateY(20px);
+        background: rgba(30, 41, 59, 0.95);
+        color: #fff;
+        padding: 12px 20px;
+        border-radius: 12px;
+        font-size: 14px;
+        line-height: 1.4;
+        max-width: 90%;
+        width: max-content;
+        z-index: 100000;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.3s ease, transform 0.3s ease;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+    .toast.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+    }
+    
+    @media (max-width: 500px) {
+        .top-controls { gap: 8px; }
+        .control-btn { min-width: 100px; padding: 7px 12px; font-size: 13px; }
+        .control-btn i { margin-right: 4px; font-size: 14px; }
+    }
+</style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <a href="https://yonotv.net" target="_blank">
+            <img src="https://yonotv2.pages.dev/bannerlogo.webp" alt="YoNoTV Live Sports" class="header-image">
+        </a>
+    </div>
+  
+    <div class="top-controls">
+        <button class="control-btn" id="refresh-btn">
+            <i class="fas fa-sync-alt"></i> Refresh
+        </button>
+        <button class="control-btn theme-toggle" id="theme-toggle">
+            <i class="fas fa-moon"></i> Dark Mode
+        </button>
+    </div>
+    
+    <div class="notice">Wait for Loading or Try other Links & Please Refresh if Lag</div>
+
+    <!-- Video Container -->
+    <div class="video-container">
+      <iframe id="video-frame"
+              allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+              allowfullscreen></iframe>
+        <button class="fullscreen-btn" id="fullscreen-button"><i class="fas fa-expand"></i> Fullscreen</button>
+    </div>
+  
+    <div class="chat-control">
+        <button class="chat-btn" id="chat-toggle-btn">
+            <i class="fas fa-comment"></i> LIVE Chat
+        </button>
+    </div>
+    
+    <!-- YouTube Live Chat -->
+    <iframe id="chat-frame"
+            src="https://www.youtube.com/live_chat?v=8HVVP4Wm_Vc&embed_domain=yonotv-now.pages.dev"
+            width="100%"
+            height="100%"
+            frameborder="0"
+            title="Live Chat"></iframe>
+  
+    <div class="disclaimer">
+        <strong>Legal Disclaimer</strong>
+        <p><b>Content Hosting:</b> YoNo TV does not host or upload any video content. All streams are embedded from publicly available third-party sources.</p>
+        <p><b>Copyright Notice:</b> We do not claim ownership of any content displayed on this platform. All trademarks, logos, and media belong to their respective owners.</p>
+        <p><b>Legal Responsibility:</b> YoNoTV is not responsible for the legality of content hosted by third parties. Users must ensure content access legality in their region.</p>
+     <p><b>DMCA Compliance:</b> If you are a copyright owner and believe any content infringes your rights, please contact the hosting provider directly, or you may also email us at <b>yonotvlive@gmail.com</b>, and we will remove the content immediately from our site.</p>
+    </div>
+</div>
+
+<!-- Toast element for iOS hint -->
+<div id="toast" class="toast"></div>
+
+<script>
+    // ---- Load video with autoplay permission ----
+    (function () {
+        const urlParams = new URLSearchParams(window.location.search);
+        const sourceUrl = urlParams.get('src');
+        const frame     = document.getElementById('video-frame');
+
+        if (sourceUrl) frame.src = sourceUrl;
+        else frame.src = "about:blank";
+    })();
+
+    // ---- Toast helper ----
+    let toastTimer = null;
+    function showToast(message, duration) {
+        const toast = document.getElementById('toast');
+        toast.textContent = message;
+        toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+            toast.classList.remove('show');
+        }, duration || 4500);
+    }
+
+    // ---- Device detection ----
+    function isIOS() {
+        return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+               (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
+
+    // Chat toggle
+    let chatVisible = false;
+    const chatToggleBtn = document.getElementById('chat-toggle-btn');
+    const chatFrame = document.getElementById('chat-frame');
+    chatToggleBtn.addEventListener('click', function() {
+        if (chatVisible) {
+            chatFrame.style.display = "none";
+            chatToggleBtn.innerHTML = '<i class="fas fa-comment"></i> Show Chat';
+            chatVisible = false;
+        } else {
+            chatFrame.style.display = "block";
+            chatToggleBtn.innerHTML = '<i class="fas fa-comment-slash"></i> Hide Chat';
+            chatVisible = true;
+        }
+    });
+    
+    // Theme toggle
+    const themeToggle = document.getElementById('theme-toggle');
+    document.body.classList.remove('dark-mode');
+    themeToggle.innerHTML = '<i class="fas fa-moon"></i> Dark Mode';
+    localStorage.removeItem('theme');
+    themeToggle.addEventListener('click', function() {
+        document.body.classList.toggle('dark-mode');
+        if (document.body.classList.contains('dark-mode')) {
+            themeToggle.innerHTML = '<i class="fas fa-sun"></i> Light Mode';
+            localStorage.setItem('theme', 'dark');
+        } else {
+            themeToggle.innerHTML = '<i class="fas fa-moon"></i> Dark Mode';
+            localStorage.setItem('theme', 'light');
+        }
+    });
+    
+    // Refresh button
+    document.getElementById('refresh-btn').addEventListener('click', function() {
+        location.reload();
+    });
+
+    // ---- Fullscreen (iOS-aware) ----
+    const fullscreenButton = document.getElementById('fullscreen-button');
+    const videoContainer   = document.querySelector('.video-container');
+    const videoFrame       = document.getElementById('video-frame');
+
+    function getFsElement() {
+        return document.fullscreenElement ||
+               document.webkitFullscreenElement ||
+               document.mozFullScreenElement ||
+               document.msFullscreenElement || null;
+    }
+
+    function requestFs(el) {
+        const fn = el.requestFullscreen || el.webkitRequestFullscreen ||
+                   el.mozRequestFullScreen || el.msRequestFullscreen;
+        if (fn) {
+            try { return Promise.resolve(fn.call(el)); }
+            catch (e) { return Promise.reject(e); }
+        }
+        return Promise.reject('Fullscreen API not supported');
+    }
+
+    function exitFs() {
+        const fn = document.exitFullscreen || document.webkitExitFullscreen ||
+                   document.mozCancelFullScreen || document.msExitFullscreen;
+        if (fn) {
+            try { return Promise.resolve(fn.call(document)); }
+            catch (e) { return Promise.reject(e); }
+        }
+        return Promise.reject('Exit fullscreen not supported');
+    }
+
+    async function toggleFullscreen() {
+        // If already fullscreen → exit
+        if (getFsElement()) {
+            try { await exitFs(); } catch (e) {}
+            return;
+        }
+
+        // iOS: Fullscreen API on a cross-origin iframe is NOT supported.
+        // The only reliable fullscreen on iOS is the player's own ⛶ button.
+        if (isIOS()) {
+            showToast('On iPhone / iPad, tap the ⛶ fullscreen icon inside the video player.', 5000);
+            return;
+        }
+
+        // Non-iOS: try container fullscreen first
+        try {
+            await requestFs(videoContainer);
+
+            // Landscape lock (Android only — iOS doesn't support it)
+            if (/Android/i.test(navigator.userAgent) &&
+                screen.orientation && screen.orientation.lock) {
+                try { await screen.orientation.lock('landscape'); } catch (e) {}
+            }
+        } catch (err) {
+            // Fallback: try fullscreening the iframe itself
+            try {
+                await requestFs(videoFrame);
+            } catch (e) {
+                showToast('Fullscreen is not available in this browser. Use the player\u2019s own ⛶ button.', 5000);
+            }
+        }
+    }
+
+    fullscreenButton.addEventListener('click', toggleFullscreen);
+
+    function handleFsChange() {
+        if (getFsElement()) {
+            fullscreenButton.innerHTML = '<i class="fas fa-compress"></i> Exit';
+        } else {
+            fullscreenButton.innerHTML = '<i class="fas fa-expand"></i> Fullscreen';
+            // Only unlock orientation on non-iOS (iOS never locked it)
+            if (!isIOS() && screen.orientation && screen.orientation.unlock) {
+                try { screen.orientation.unlock(); } catch (e) {}
+            }
+        }
+    }
+
+    ['fullscreenchange','webkitfullscreenchange','mozfullscreenchange','MSFullscreenChange']
+        .forEach(function(ev) { document.addEventListener(ev, handleFsChange); });
+
+    function handleOrientationChange() {
+        if (getFsElement()) return;
+        if (window.matchMedia("(orientation: landscape)").matches) {
+            videoContainer.style.maxHeight = '80vh';
+        } else {
+            videoContainer.style.maxHeight = 'none';
+        }
+    }
+    handleOrientationChange();
+    window.addEventListener('orientationchange', handleOrientationChange);
+    window.addEventListener('resize', handleOrientationChange);
+</script>
+
+<!-- Anti-Adblock Popup -->
+<div class='adb' id='adb'>
+  <div class='adbs'>
+    <h3>Ad-blocker Detected!</h3>
+    <p id='adb-msg'>Please disable your adblocker or Brave Shields or DNS to continue browsing this site.</p>
+    <small id='adb-note'>Refresh the page after disabling your Adblocker or use chrome browser </small>
+  </div>
+</div>
+
+<style>
+.adb {
+  position: fixed;
+  width: 100%;
+  height: 100%;
+  left: 0;
+  top: 0;
+  background: rgba(0, 0, 0, 0.85);
+  z-index: 99999;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+.adbs {
+  background: #fff;
+  padding: 10px;
+  border-radius: 20px;
+  box-shadow: 0 5px 25px rgba(0, 0, 0, 0.4);
+  text-align: center;
+  max-width: 400px;
+  width: 90%;
+}
+.adbs h3 { color: #d00; font-size: 24px; margin-bottom: 10px; }
+.adbs p  { font-size: 16px; color: #333; margin-bottom: 10px; }
+.adbs small { font-size: 12px; color: #ff0000; display: block; margin-top: 5px; }
+@keyframes glow {
+  from { text-shadow: 0 0 0px #ff0000; }
+  to   { text-shadow: 0 0 1px #ff0000; }
+}
+</style>
+
+<script type='text/javascript'>
+// <![CDATA[
+function showPopup(reason = "Adblock Detected") {
+  const adb = document.getElementById("adb");
+  const msg = document.getElementById("adb-msg");
+  const note = document.getElementById("adb-note");
+
+  adb.style.display = "flex";
+  msg.innerText = "Please disable your adblocker or Brave Shields or DNS to continue browsing this site.";
+
+  if (reason.includes("Brave")) {
+    msg.innerHTML = `
+      Please Turnoff Adblocker or Brave Shields or Private DNS. We really appreciate your support..<br>
+    `;
+    note.style.fontWeight = "bold";
+  }
+
+  console.warn("⚠️ Popup Triggered:", reason);
+}
+
+async function detectAdblock() {
+  let detected = false;
+
+  const bait = document.createElement("div");
+  bait.className = "ad adsbox ad-banner adsense ad-container sponsored";
+  bait.style.cssText = "width:1px;height:1px;position:absolute;left:-9999px;top:-9999px;";
+  document.body.appendChild(bait);
+
+  const img = document.createElement("img");
+  img.src = "https://pagead2.googlesyndication.com/pagead/imgad?id=CAASFeDxyz";
+  img.style.cssText = "width:1px;height:1px;position:absolute;left:-9999px;top:-9999px;";
+  img.onerror = () => { detected = true; };
+  document.body.appendChild(img);
+
+  const iframe = document.createElement("iframe");
+  iframe.src = "https://googleads.g.doubleclick.net/pagead/html/r2023/sample-ad.html";
+  iframe.style.cssText = "width:1px;height:1px;position:absolute;left:-9999px;top:-9999px;";
+  iframe.onerror = () => { detected = true; };
+  document.body.appendChild(iframe);
+
+  const script = document.createElement("script");
+  script.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js";
+  script.async = true;
+  script.onerror = () => { detected = true; };
+  document.head.appendChild(script);
+
+  await new Promise(resolve => setTimeout(resolve, 500));
+
+  if (
+    window.getComputedStyle(bait).display === "none" ||
+    bait.offsetHeight === 0 ||
+    bait.offsetParent === null
+  ) {
+    detected = true;
+  }
+
+  bait.remove();
+  img.remove();
+  iframe.remove();
+  script.remove();
+
+  return detected;
+}
+
+async function detectBraveShields() {
+  try {
+    let res = await fetch("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", {
+      method: "GET",
+      cache: "no-store",
+      mode: "no-cors"
+    });
+
+    if (res.type === "opaque") {
+      try {
+        const buf = await res.clone().arrayBuffer();
+        return buf.byteLength >= 100;
+      } catch {
+        return true;
+      }
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+window.addEventListener("load", async () => {
+  const shieldsOn = await detectBraveShields();
+  if (shieldsOn) {
+    showPopup("Brave Shields Detected");
+    return;
+  }
+
+  const adblocker = await detectAdblock();
+  if (adblocker) {
+    showPopup("Adblock Detected");
+  }
+});
+// ]]>
+</script>
+    <center><script type="text/javascript" src="//widget.supercounters.com/ssl/online_i.js"></script><script type="text/javascript">sc_online_i(1738508,"ffffff","ffffff");</script>
+</body>
+    <script disable-devtool-auto src="https://cdn.jsdelivr.net/npm/disable-devtool@latest"></script>
+    <script disable-devtool-auto src="https://yonotv-now.pages.dev/click.js"></script>
+</html>

@@ -8,12 +8,47 @@
 <style>
   html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden}
   #vid{display:block;width:100%;height:100%;background:#000;object-fit:contain;outline:none}
+
+  /* ---------- Unmute button ---------- */
+  #unmuteBtn{
+    position:fixed;
+    left:50%;
+    bottom:calc(70px + env(safe-area-inset-bottom,0px));
+    transform:translateX(-50%);
+    z-index:2147483647;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    padding:12px 20px;
+    border:0;
+    border-radius:999px;
+    background:rgba(0,0,0,.74);
+    color:#fff;
+    font:600 15px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+    letter-spacing:.2px;
+    cursor:pointer;
+    user-select:none;
+    -webkit-user-select:none;
+    -webkit-tap-highlight-color:transparent;
+    backdrop-filter:blur(6px);
+    -webkit-backdrop-filter:blur(6px);
+    box-shadow:0 4px 16px rgba(0,0,0,.5);
+    animation:unmutePulse 1.8s ease-in-out infinite;
+  }
+  #unmuteBtn:active{transform:translateX(-50%) scale(.96)}
+  #unmuteBtn[hidden]{display:none!important}
+  @keyframes unmutePulse{0%,100%{opacity:1}50%{opacity:.7}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.16.2/dist/shaka-player.compiled.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
 </head>
 <body>
 <video id="vid" autoplay muted playsinline controls preload="auto"></video>
+
+<button id="unmuteBtn" type="button" aria-label="Unmute">
+  <span aria-hidden="true">🔇</span><span>Tap to Unmute</span>
+</button>
+
 <script>
 (function(){
 'use strict';
@@ -26,6 +61,7 @@ var matchId  = idp.replace(/_px$/i, '');   /* keep _ENG suffix */
 if (!matchId) return;
 
 var vid = document.getElementById('vid');
+var unmuteBtn = document.getElementById('unmuteBtn');
 var shakaPlayer = null;
 var hlsInst     = null;
 var streamGeneration = 0;
@@ -33,7 +69,12 @@ var userUnmuted = false;
 
 /* keep userUnmuted in sync if user uses native controls */
 vid.addEventListener('volumechange', function(){
-  if (!vid.muted && vid.volume > 0) userUnmuted = true;
+  if (!vid.muted && vid.volume > 0){
+    userUnmuted = true;
+    unmuteBtn.hidden = true;
+  } else if (vid.muted){
+    unmuteBtn.hidden = false;
+  }
 });
 
 /* ---------- JSON ---------- */
@@ -285,11 +326,17 @@ async function boot(attempt){
   }
 }
 
-/* ---------- Unmute on first gesture ---------- */
+/* ---------- Unmute (button + first gesture) ---------- */
+function doUnmute(){
+  userUnmuted = true;
+  vid.muted = false;
+  if (vid.volume === 0) vid.volume = 1;
+  unmuteBtn.hidden = true;
+}
+
 function armUnmute(){
   function unmute(){
-    userUnmuted = true;
-    vid.muted = false;
+    doUnmute();
     document.removeEventListener('click', unmute);
     document.removeEventListener('touchstart', unmute);
     document.removeEventListener('keydown', unmute);
@@ -297,6 +344,19 @@ function armUnmute(){
   document.addEventListener('click', unmute);
   document.addEventListener('touchstart', unmute);
   document.addEventListener('keydown', unmute);
+
+  /* on-screen button */
+  unmuteBtn.addEventListener('click', function(e){
+    if (e) { e.preventDefault(); e.stopPropagation(); }
+    doUnmute();
+  });
+  unmuteBtn.addEventListener('touchstart', function(e){
+    e.stopPropagation();
+    doUnmute();
+  }, { passive: true });
+
+  /* visible while muted (autoplay starts muted) */
+  unmuteBtn.hidden = !vid.muted;
 }
 
 armUnmute();

@@ -8,58 +8,12 @@
 <style>
   html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden}
   #vid{display:block;width:100%;height:100%;background:#000;object-fit:contain;outline:none}
-
-  /* ---- Loading overlay ---- */
-  #loading{
-    position:fixed;inset:0;z-index:10;
-    background:rgba(0,0,0,.88);
-    display:flex;align-items:center;justify-content:center;
-    opacity:1;transition:opacity .3s ease;
-  }
-  #loading.hidden{opacity:0;pointer-events:none}
-  .spinner{
-    width:56px;height:56px;
-    border:4px solid rgba(255,255,255,.2);
-    border-top-color:#fff;border-radius:50%;
-    animation:spin .9s linear infinite;
-  }
-  @keyframes spin{to{transform:rotate(360deg)}}
-
-  /* ---- Play button at bottom center ---- */
-  #playBtn{
-    position:fixed;bottom:80px;left:50%;transform:translateX(-50%);
-    width:80px;height:80px;border-radius:50%;
-    background:rgba(255,255,255,.95);border:none;cursor:pointer;
-    display:none;align-items:center;justify-content:center;
-    z-index:20;
-    box-shadow:0 8px 24px rgba(0,0,0,.5);
-    animation:ripple 2s ease-in-out infinite;
-    transition:transform .15s ease;
-  }
-  #playBtn.show{display:flex}
-  #playBtn:hover{transform:translateX(-50%) scale(1.06)}
-  #playBtn:active{transform:translateX(-50%) scale(.94)}
-  #playBtn svg{width:36px;height:36px;fill:#000;margin-left:4px}
-  @keyframes ripple{
-    0%,100%{box-shadow:0 8px 24px rgba(0,0,0,.5),0 0 0 0 rgba(255,255,255,.5)}
-    50%    {box-shadow:0 8px 24px rgba(0,0,0,.5),0 0 0 22px rgba(255,255,255,0)}
-  }
-  @media (max-width:480px){
-    #playBtn{width:68px;height:68px;bottom:70px}
-    #playBtn svg{width:30px;height:30px}
-  }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/shaka-player@4.16.2/dist/shaka-player.compiled.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
 </head>
 <body>
-
-<video id="vid" playsinline controls preload="auto"></video>
-<div id="loading"><div class="spinner"></div></div>
-<button id="playBtn" aria-label="Play">
-  <svg viewBox="0 0 24 24"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.87l11-6.86a1 1 0 0 0 0-1.72L9.5 4.27A1 1 0 0 0 8 5.14z"/></svg>
-</button>
-
+<video id="vid" autoplay muted playsinline controls preload="auto"></video>
 <script>
 (function(){
 'use strict';
@@ -71,25 +25,15 @@ var matchId  = idp.replace(/_px$/i, '');   /* keep _ENG suffix */
 
 if (!matchId) return;
 
-var vid         = document.getElementById('vid');
-var loading     = document.getElementById('loading');
-var playBtn     = document.getElementById('playBtn');
-
+var vid = document.getElementById('vid');
 var shakaPlayer = null;
 var hlsInst     = null;
 var streamGeneration = 0;
+var userUnmuted = false;
 
-/* ---------- UI helpers ---------- */
-function showLoading(){ loading.classList.remove('hidden'); }
-function hideLoading(){ loading.classList.add('hidden'); }
-function showPlayBtn(){ playBtn.classList.add('show'); }
-function hidePlayBtn(){ playBtn.classList.remove('show'); }
-
-/* Global: whenever video actually starts playing, kill overlays + force unmute */
-vid.addEventListener('playing', function(){
-  hideLoading();
-  hidePlayBtn();
-  if (vid.muted){ try{ vid.muted = false; }catch(e){} }
+/* keep userUnmuted in sync if user uses native controls */
+vid.addEventListener('volumechange', function(){
+  if (!vid.muted && vid.volume > 0) userUnmuted = true;
 });
 
 /* ---------- JSON ---------- */
@@ -123,8 +67,6 @@ function getStreamUrl(m){
   return m.video_url || m.pub_url || m.dai_url || m.hls_url || m.stream_url || null;
 }
 
-function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
-
 /* ---------- Engine cleanup ---------- */
 async function clearEngine(){
   var oldHls = hlsInst, oldShaka = shakaPlayer;
@@ -135,50 +77,30 @@ async function clearEngine(){
   try{ vid.removeAttribute('src'); vid.src = ''; vid.load(); }catch(e){}
 }
 
-/* ---------- Attempt unmuted play, wait for 'playing' ----------
-   Resolves to 'success' or 'blocked' (autoplay-with-sound rejected).  */
-function attemptPlayAndWait(token, timeout){
+/* ---------- CRITICAL: wait until the stream is ACTUALLY playing ---------- */
+function waitForPlaying(timeout){
   return new Promise(function(resolve, reject){
+    if (!vid.paused && vid.readyState >= 2) return resolve();
     var done = false, timer;
-
     function cleanup(){
       clearTimeout(timer);
       vid.removeEventListener('playing', onPlaying);
-      vid.removeEventListener('error', onError);
+      vid.removeEventListener('error',   onError);
     }
-    function finish(result, err){
-      if (done) return;
-      done = true;
-      cleanup();
-      if (err) reject(err); else resolve(result);
-    }
-    function onPlaying(){
-      if (vid.muted) finish('blocked');   /* browser force-muted */
-      else           finish('success');
-    }
+    function finish(err){ if (done) return; done = true; cleanup(); err ? reject(err) : resolve(); }
+    function onPlaying(){ finish(); }
     function onError(){
       var code = vid.error && vid.error.code ? 'Media error ' + vid.error.code : 'Media error';
-      finish(null, new Error(code));
+      finish(new Error(code));
     }
-
     vid.addEventListener('playing', onPlaying);
-    vid.addEventListener('error', onError);
-    timer = setTimeout(function(){ finish(null, new Error('Playback timeout')); }, timeout);
+    vid.addEventListener('error',   onError);
+    timer = setTimeout(function(){ finish(new Error('Playback did not start within ' + timeout + 'ms')); }, timeout);
 
-    /* FORCE UNMUTED */
-    vid.muted = false;
-
-    var p;
-    try { p = vid.play(); } catch(e){ return finish(null, e); }
+    if (!userUnmuted) vid.muted = true;   /* muted autoplay bypasses browser block */
+    var p = vid.play();
     if (p && typeof p.catch === 'function'){
-      p.catch(function(e){
-        if (e && (e.name === 'NotAllowedError' || e.name === 'NotSupportedError' ||
-                  /user gesture|user interaction/i.test(e.message || ''))){
-          finish('blocked');                /* needs user gesture */
-        } else {
-          finish(null, e);
-        }
-      });
+      p.catch(function(e){ finish(new Error((e && e.message) || 'play() rejected')); });
     }
   });
 }
@@ -193,7 +115,13 @@ async function tryShaka(url, token){
   if (!window.shaka.Player.isBrowserSupported()) throw new Error('Shaka not supported');
 
   var p = new window.shaka.Player();
+  var shakaErr = null;
+  function onErr(ev){
+    var d = ev && ev.detail ? ev.detail : ev;
+    shakaErr = new Error('Shaka ' + (d && d.code ? d.code : 'error'));
+  }
   try{
+    p.addEventListener('error', onErr);
     await p.attach(vid);
     if (token !== streamGeneration) throw new Error('replaced');
     shakaPlayer = p;
@@ -217,10 +145,15 @@ async function tryShaka(url, token){
 
     await p.load(url);
     if (token !== streamGeneration) throw new Error('replaced');
-    return await attemptPlayAndWait(token, 15000);
+    if (shakaErr) throw shakaErr;
+
+    await waitForPlaying(15000);          /* <-- the missing piece */
+    if (token !== streamGeneration) throw new Error('replaced');
+    if (shakaErr) throw shakaErr;
   }catch(e){
-    if (shakaPlayer === p) shakaPlayer = null;
+    try{ p.removeEventListener('error', onErr); }catch(x){}
     try{ await p.destroy(); }catch(x){}
+    if (shakaPlayer === p) shakaPlayer = null;
     throw e;
   }
 }
@@ -240,34 +173,37 @@ function tryHls(url, token){
     }catch(e){ return reject(e); }
 
     hlsInst = inst;
-    var settled = false, timer = null;
+    var settled = false, timer = null, fatalErr = null;
 
-    function complete(result, err){
+    function complete(err){
       if (settled) return;
       settled = true; clearTimeout(timer);
-      if (err) reject(err); else resolve(result);
+      if (err) reject(err); else resolve();
     }
 
-    timer = setTimeout(function(){ complete(null, new Error('HLS manifest timeout')); }, 16000);
+    timer = setTimeout(function(){ complete(new Error('HLS manifest timeout')); }, 16000);
 
     inst.on(Hls.Events.MANIFEST_PARSED, function(){
-      if (token !== streamGeneration) return complete(null, new Error('replaced'));
-      attemptPlayAndWait(token, 15000).then(function(r){ complete(r); })
-                                     .catch(function(e){ complete(null, e); });
+      if (token !== streamGeneration) return complete(new Error('replaced'));
+      waitForPlaying(15000).then(function(){
+        if (fatalErr) return complete(fatalErr);
+        complete();
+      }).catch(function(e){ complete(e); });
     });
     inst.on(Hls.Events.ERROR, function(evt, data){
       if (!data || !data.fatal) return;
-      if (!settled){ complete(null, new Error(data.details || data.type || 'HLS fatal')); return; }
+      fatalErr = new Error(data.details || data.type || 'HLS fatal');
+      if (!settled){ complete(fatalErr); return; }
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR){ try{ inst.startLoad(); }catch(e){} }
       else if (data.type === Hls.ErrorTypes.MEDIA_ERROR){ try{ inst.recoverMediaError(); }catch(e){} }
     });
 
     try{ inst.loadSource(url); inst.attachMedia(vid); }
-    catch(e){ complete(null, e); }
+    catch(e){ complete(e); }
   });
 }
 
-/* ---------- Native <video> HLS ---------- */
+/* ---------- Native ---------- */
 function tryNative(url, token){
   return new Promise(function(resolve, reject){
     if (!vid.canPlayType('application/vnd.apple.mpegurl') && !vid.canPlayType('video/mp4')){
@@ -280,8 +216,8 @@ function tryNative(url, token){
       vid.removeEventListener('error', onErr);
     }
     function onMeta(){
-      cleanup();
-      attemptPlayAndWait(token, 15000).then(resolve).catch(reject);
+      waitForPlaying(15000).then(function(){ cleanup(); resolve(); })
+                           .catch(function(e){ cleanup(); reject(e); });
     }
     function onErr(){ cleanup(); reject(new Error('Native error')); }
     vid.addEventListener('loadedmetadata', onMeta);
@@ -291,124 +227,79 @@ function tryNative(url, token){
   });
 }
 
-/* ---------- Wait for user to hit our play button ---------- */
-function waitForUserPlay(token){
-  return new Promise(function(resolve, reject){
-    var done = false, playTimer = null;
-
-    function cleanup(){
-      clearTimeout(playTimer);
-      playBtn.removeEventListener('click', onClick);
-      vid.removeEventListener('playing', onPlaying);
-    }
-    function finish(err){
-      if (done) return;
-      done = true;
-      cleanup();
-      hidePlayBtn();
-      hideLoading();
-      if (err) reject(err); else resolve();
-    }
-    function onPlaying(){ finish(); }
-    vid.addEventListener('playing', onPlaying);
-
-    function onClick(){
-      playBtn.removeEventListener('click', onClick);
-      hidePlayBtn();
-      showLoading();
-
-      if (token !== streamGeneration){ finish(new Error('replaced')); return; }
-
-      /* FORCE UNMUTED on user gesture */
-      vid.muted = false;
-      playTimer = setTimeout(function(){ finish(new Error('Playback timeout')); }, 15000);
-
-      var p = vid.play();
-      if (p && typeof p.catch === 'function'){
-        p.catch(function(e){ finish(e); });
-      }
-    }
-    playBtn.addEventListener('click', onClick);
-  });
-}
-
-/* ---------- Try all engines for a given URL ---------- */
-async function tryPlayAllEngines(url, token){
-  var engines = [
-    { name: 'Shaka',  fn: tryShaka  },
-    { name: 'HLS.js', fn: tryHls    },
-    { name: 'Native', fn: tryNative }
-  ];
-
-  for (var i = 0; i < engines.length; i++){
-    if (token !== streamGeneration) return false;
-    try{
-      var result = await engines[i].fn(url, token);
-      if (token !== streamGeneration) return false;
-
-      if (result === 'blocked'){
-        /* Stream loaded OK, but browser blocked autoplay-with-sound.
-           Show play button; user click will start playback unmuted. */
-        hideLoading();
-        showPlayBtn();
-        try{
-          await waitForUserPlay(token);
-          return true;
-        }catch(e){
-          console.warn('[user play failed]', e.message);
-          showLoading();
-          await clearEngine();
-          continue;   /* try next engine */
-        }
-      }
-
-      /* success */
-      hideLoading();
-      console.log('[OK] ' + engines[i].name);
-      return true;
-    }catch(e){
-      console.warn('[' + engines[i].name + ']', e.message);
-      if (token !== streamGeneration) return false;
-      showLoading();
-      await clearEngine();
-    }
-  }
-  return false;
-}
-
-/* ---------- Boot ---------- */
-async function boot(attempt){
-  attempt = attempt || 0;
-  showLoading();
-  hidePlayBtn();
-  await clearEngine();
+/* ---------- Orchestrate ---------- */
+async function loadStream(url){
   var token = ++streamGeneration;
+  await clearEngine();
+  if (token !== streamGeneration) return;
 
   try{
-    var data = await fetchJSON(JSON_URL);
+    await tryShaka(url, token);
     if (token !== streamGeneration) return;
+    console.log('[OK] Shaka');
+    return;
+  }catch(e){ console.warn('[Shaka]', e.message); }
+
+  if (token !== streamGeneration) return;
+  await clearEngine();
+  if (token !== streamGeneration) return;
+
+  try{
+    await tryHls(url, token);
+    if (token !== streamGeneration) return;
+    console.log('[OK] HLS.js');
+    return;
+  }catch(e){ console.warn('[HLS.js]', e.message); }
+
+  if (token !== streamGeneration) return;
+  await clearEngine();
+  if (token !== streamGeneration) return;
+
+  try{
+    await tryNative(url, token);
+    if (token !== streamGeneration) return;
+    console.log('[OK] Native');
+    return;
+  }catch(e){ console.warn('[Native]', e.message); }
+
+  throw new Error('All playback engines failed');
+}
+
+/* ---------- Boot with retry (refetches JSON to get a fresh signed URL) ---------- */
+async function boot(attempt){
+  attempt = attempt || 0;
+  try{
+    var data = await fetchJSON(JSON_URL);
     var m = resolveMatch(data);
     if (!m) throw new Error('Match not found: ' + matchId);
     var url = getStreamUrl(m);
     if (!url) throw new Error('No stream URL for this match');
-
-    var ok = await tryPlayAllEngines(url, token);
-    if (!ok) throw new Error('All engines failed');
+    await loadStream(url);
   }catch(e){
-    if (token !== streamGeneration) return;
     console.error('[boot ' + attempt + ']', e.message);
-
     if (attempt < 2){
-      await sleep(2500);
+      await new Promise(function(r){ setTimeout(r, 2500); });
       return boot(attempt + 1);
     }
-
-    /* Give up — refresh to try a fresh signed URL */
-    console.error('Gave up. Reloading in 15s…');
-    setTimeout(function(){ location.reload(); }, 15000);
+    console.error('Gave up after 3 attempts');
   }
 }
 
+/* ---------- Unmute on first gesture ---------- */
+function armUnmute(){
+  function unmute(){
+    userUnmuted = true;
+    vid.muted = false;
+    document.removeEventListener('click', unmute);
+    document.removeEventListener('touchstart', unmute);
+    document.removeEventListener('keydown', unmute);
+  }
+  document.addEventListener('click', unmute);
+  document.addEventListener('touchstart', unmute);
+  document.addEventListener('keydown', unmute);
+}
+
+armUnmute();
 boot(0);
 
 })();

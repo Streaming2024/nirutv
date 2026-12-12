@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="no-referrer">
+  <title>Player</title>
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="https://play-lh.googleusercontent.com/PpVb5iOULEZrCexOi70qiuebX5zRjalvm1B4zyllNL41hcxWubv_6LpoMptuOjx3pKii9WBzTM3pfFgnlcLl=w480-h960-rw">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/5.3.4/shaka-player.ui.min.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/5.3.4/controls.min.css" crossorigin="anonymous">
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { background: #000; height: 100vh; width: 100vw; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    .shaka-video-container { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+    video { width: 100%; height: 100%; background: #000; object-fit: contain; transition: object-fit 0.25s ease-in-out; }
+    .shaka-spinner-container { display: none !important; }
+    .shaka-bottom-controls { display: flex !important; flex-direction: column !important; }
+    .shaka-seek-bar-container { order: 1 !important; margin-bottom: 4px !important; }
+    .shaka-controls-button-panel { order: 2 !important; display: flex !important; flex-direction: row !important; align-items: center !important; }
+    .shaka-overflow-menu-button, .shaka-overflow-menu-button.shaka-hidden { display: inline-flex !important; align-items: center !important; justify-content: center !important; align-self: center !important; height: 32px !important; min-width: 32px !important; padding: 0 5px !important; margin: 0 !important; visibility: visible !important; opacity: 1 !important; }
+    .shaka-overflow-menu-button svg { width: 24px !important; height: 24px !important; display: block !important; margin: 0 !important; }
+    .watermark-logo { position: absolute; top: 16px; right: 16px; left: auto; width: 72px; max-width: 78px; min-width: 62px; height: auto; z-index: 100; opacity: 0.82; pointer-events: none; user-select: none; transition: opacity 0.25s, left 0.15s, top 0.15s; }
+    .shaka-video-container:not(.shaka-controls-active) .watermark-logo { opacity: 0.9; }
+    .custom-icon-btn { background: none; border: none; padding: 0 5px; height: 32px; color: rgba(255, 255, 255, 0.9); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; align-self: center; transition: color 0.2s, transform 0.2s; }
+    .custom-icon-btn:hover { color: #fff; transform: scale(1.1); }
+    .toast-message { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.8); background: rgba(10, 17, 30, 0.78); color: white; padding: 12px 24px; border-radius: 30px; font-size: 16px; font-weight: 500; pointer-events: none; opacity: 0; transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); z-index: 2000; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(0, 168, 225, 0.25); text-align: center; max-width: 85vw; }
+    .toast-message.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    .shaka-settings-menu, .shaka-overflow-menu, .shaka-context-menu { background-color: rgba(10, 17, 30, 0.78) !important; border: 1px solid rgba(255, 255, 255, 0.12) !important; border-radius: 10px !important; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: #ffffff !important; max-height: 75vh !important; overflow-y: auto !important; }
+    .shaka-overflow-menu .shaka-settings-menu { background-color: transparent !important; border: none !important; backdrop-filter: none !important; max-height: none !important; overflow-y: visible !important; }
+    .shaka-settings-menu button, .shaka-overflow-menu button, .shaka-context-menu button { color: #ffffff !important; background-color: transparent !important; transition: background 0.2s; }
+    .shaka-settings-menu button:hover, .shaka-overflow-menu button:hover, .shaka-settings-menu button:active, .shaka-overflow-menu button:active, .shaka-context-menu button:hover { background-color: rgba(0, 168, 225, 0.20) !important; }
+    .shaka-settings-menu i, .shaka-overflow-menu i, .shaka-settings-menu span, .shaka-overflow-menu span, .shaka-settings-menu label, .shaka-overflow-menu label { color: #ffffff !important; }
+    .shaka-settings-menu svg, .shaka-overflow-menu svg { fill: currentColor !important; color: #ffffff !important; }
+    .shaka-current-selection-span { color: #9baec8 !important; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Keep all server items aligned evenly on the left without shifting */
+    .shaka-servers-menu button:not(.shaka-back-to-overflow-button) {
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .shaka-servers-menu button span,
+    .shaka-servers-menu button span.shaka-chosen-item {
+      margin-left: 0 !important;
+      text-align: left;
+    }
+    .shaka-servers-menu button.shaka-chosen-item span {
+      color: #00A8E1 !important;
+      font-weight: 600;
+    }
+    .shaka-server-check {
+      font-size: 18px !important;
+      color: #00A8E1 !important;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="shaka-video-container" id="video-container">
+    <video autoplay playsinline muted preload="auto" id="video" poster="https://zee5.cricflixs.workers.dev/assets/cricflixs.webp"></video>
+    <img src="https://zee5.cricflixs.workers.dev/assets/cricflixs.webp" class="watermark-logo" id="watermark-logo" alt="Watermark">
+    <div id="toast" class="toast-message">Original</div>
+  </div>
+
+  <script>
+    const API_URL = "https://raw.githubusercontent.com/srhady/willow-event/refs/heads/main/live_sports.json";
+    // Material Symbols 960x960 viewBox path for Server (dns) icon
+    const SERVER_ICON_PATH = "M800-840H160q-17 0-28.5 11.5T120-800v240q0 17 11.5 28.5T160-520h640q17 0 28.5-11.5T840-560v-240q0-17-11.5-28.5T800-840ZM280-620q-25 0-42.5-17.5T220-680q0-25 17.5-42.5T280-740q25 0 42.5 17.5T340-680q0 25-17.5 42.5T280-620Zm520 180H160q-17 0-28.5 11.5T120-400v240q0 17 11.5 28.5T160-120h640q17 0 28.5-11.5T840-160v-240q0-17-11.5-28.5T800-440ZM280-220q-25 0-42.5-17.5T220-280q0-25 17.5-42.5T280-340q25 0 42.5 17.5T340-280q0 25-17.5 42.5T280-220Z";
+
+    const video = document.getElementById('video');
+    const toast = document.getElementById('toast');
+    const watermark = document.getElementById('watermark-logo');
+    const container = document.getElementById('video-container');
+
+    let toastTimeout, currentRatioIndex = 0;
+    const ratioModes = [
+      { mode: 'contain', name: 'Original', icon: 'aspect_ratio' },
+      { mode: 'fill', name: 'Stretch', icon: 'settings_overscan' },
+      { mode: 'cover', name: 'Zoom (Fill)', icon: 'crop_free' }
+    ];
+
+    const serverState = {
+      servers: [],
+      activeIndex: -1,
+      onSelect: null,
+      instances: new Set(),
+      refreshUI() {
+        this.instances.forEach(inst => inst.updateServers());
+      }
+    };
+
+    function showToast(message) {
+      toast.innerText = message;
+      toast.classList.add('show');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => toast.classList.remove('show'), 1600);
+    }
+
+    function applyRatio() {
+      video.style.objectFit = ratioModes[currentRatioIndex].mode;
+      updateWatermark();
+    }
+
+    function updateWatermark() {
+      const cw = container.clientWidth, ch = container.clientHeight, vw = video.videoWidth || 16, vh = video.videoHeight || 9, mode = ratioModes[currentRatioIndex].mode;
+      let left = 0, top = 0, width = cw, height = ch;
+      if (mode === 'contain') {
+        const sr = vw / vh, br = cw / ch;
+        if (sr > br) { height = cw / sr; top = (ch - height) / 2; }
+        else { width = ch * sr; left = (cw - width) / 2; }
+      }
+      const size = Math.min(78, Math.max(64, Math.round(Math.min(width, height) * 0.075)));
+      const gap = Math.max(14, Math.min(22, Math.round(Math.min(width, height) * 0.02)));
+      watermark.style.width = size + 'px';
+      watermark.style.left = (left + width - size - gap) + 'px';
+      watermark.style.right = 'auto';
+      watermark.style.top = Math.max(8, top + gap - 5) + 'px';
+    }
+
+    function parseKeys(matchData) {
+      const keys = {};
+      if (!matchData) return keys;
+
+      const rawDrm = matchData.drm_key || matchData.drmKey || matchData.keys;
+
+      if (typeof rawDrm === "string" && rawDrm.trim()) {
+        rawDrm.split(',').forEach(pair => {
+          const [kid, key] = pair.trim().split(':');
+          if (kid && key) keys[kid.trim()] = key.trim();
+        });
+      } else if (Array.isArray(rawDrm)) {
+        rawDrm.forEach(k => {
+          if (k?.keyId && k?.key) keys[String(k.keyId).trim()] = String(k.key).trim();
+        });
+      } else if (rawDrm && typeof rawDrm === "object") {
+        Object.entries(rawDrm).forEach(([kid, key]) => {
+          if (kid && key) keys[String(kid).trim()] = String(key).trim();
+        });
+      } else if (matchData.keyId && matchData.key) {
+        keys[String(matchData.keyId).trim()] = String(matchData.key).trim();
+      }
+
+      return keys;
+    }
+
+    function extractMatchesList(data) {
+      if (Array.isArray(data)) return data;
+      if (data && typeof data === 'object') {
+        if (Array.isArray(data.matches)) return data.matches;
+        if (Array.isArray(data.data)) return data.data;
+        if (Array.isArray(data.live) || Array.isArray(data.upcoming)) {
+          return [...(data.live || []), ...(data.upcoming || [])];
+        }
+        for (const key of Object.keys(data)) {
+          if (Array.isArray(data[key])) return data[key];
+        }
+      }
+      return [];
+    }
+
+    function extractServers(matchData) {
+      const servers = [];
+      const seenUrls = new Set();
+
+      const addServer = (name, url) => {
+        if (typeof url !== 'string') return;
+        const cleanUrl = url.trim();
+        if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl) || seenUrls.has(cleanUrl)) return;
+        seenUrls.add(cleanUrl);
+        servers.push({ name: name || `Server ${servers.length + 1}`, url: cleanUrl });
+      };
+
+      const formatGroupPrefix = (key) => {
+        const cleaned = key.replace(/^stream_url_?/i, '').replace(/_/g, ' ').trim();
+        if (!cleaned) return '';
+        return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+      };
+
+      const allKeys = Object.keys(matchData || {});
+      const streamKeys = [
+        ...['stream_url_alpha', 'stream_url_bravo'].filter(k => k in matchData),
+        ...allKeys.filter(k =>
+          k !== 'stream_url_alpha' &&
+          k !== 'stream_url_bravo' &&
+          (/^(stream_url|servers|streams)/i.test(k) || /^(url|url\d+|mpd)$/i.test(k))
+        )
+      ];
+
+      const objectGroups = streamKeys.filter(k => {
+        const val = matchData[k];
+        return val && typeof val === 'object' && !Array.isArray(val);
+      });
+      const showPrefix = objectGroups.length > 1;
+
+      streamKeys.forEach(key => {
+        const value = matchData[key];
+        if (!value) return;
+
+        if (typeof value === 'string') {
+          const prefix = formatGroupPrefix(key);
+          addServer(prefix || `Server ${servers.length + 1}`, value);
+        } else if (Array.isArray(value)) {
+          value.forEach((entry, idx) => {
+            if (typeof entry === 'string') {
+              addServer(`Server ${servers.length + 1}`, entry);
+            } else if (entry && typeof entry === 'object') {
+              addServer(entry.name || entry.server || `Server ${idx + 1}`, entry.url || entry.mpd || entry.src);
+            }
+          });
+        } else if (typeof value === 'object') {
+          const prefix = showPrefix ? formatGroupPrefix(key) : '';
+          Object.entries(value).forEach(([serverName, url]) => {
+            const label = prefix ? `${prefix} • ${serverName}` : serverName;
+            addServer(label, url);
+          });
+        }
+      });
+
+      return servers;
+    }
+
+    async function fetchMatchConfig() {
+      try {
+        const res = await fetch(API_URL, { cache: "no-store" });
+        if (!res.ok) return null;
+
+        const data = await res.json();
+        const list = extractMatchesList(data);
+
+        const params = new URLSearchParams(location.search);
+        const targetId = params.get("match_id") || params.get("id");
+        if (!targetId || !list.length) return null;
+
+        const matchData = list.find(item =>
+          String(item.match_id || '') === String(targetId) ||
+          String(item.titleId || '') === String(targetId) ||
+          String(item.id || '') === String(targetId)
+        );
+        if (!matchData) return null;
+
+        return {
+          matchData,
+          servers: extractServers(matchData),
+          clearKeys: parseKeys(matchData)
+        };
+      } catch (err) {
+        console.error("Fetch config error:", err);
+        return null;
+      }
+    }
+
+    function registerServerSettingsElement() {
+      class ServerSelection extends shaka.ui.SettingsMenu {
+        constructor(parent, controls) {
+          super(parent, controls, SERVER_ICON_PATH);
+          this.button.classList.add('shaka-server-button');
+          this.menu.classList.add('shaka-servers-menu');
+          this.nameSpan.textContent = 'Server';
+          this.backSpan.textContent = 'Server';
+          this.button.setAttribute('aria-label', 'Server');
+          this.backButton.setAttribute('aria-label', 'Back');
+
+          serverState.instances.add(this);
+          this.updateServers();
+        }
+
+        release() {
+          serverState.instances.delete(this);
+          super.release();
+        }
+
+        updateServers() {
+          const servers = serverState.servers;
+          const activeIdx = serverState.activeIndex;
+
+          Array.from(this.menu.children).forEach(child => {
+            if (child !== this.backButton) {
+              this.menu.removeChild(child);
+            }
+          });
+
+          const activeServer = servers[activeIdx];
+          this.currentSelection.textContent = activeServer ? activeServer.name : (servers.length ? 'Select' : '');
+
+          servers.forEach((srv, idx) => {
+            const btn = document.createElement('button');
+            btn.setAttribute('role', 'menuitemradio');
+            btn.setAttribute('aria-checked', idx === activeIdx ? 'true' : 'false');
+
+            const label = document.createElement('span');
+            label.textContent = srv.name;
+            btn.appendChild(label);
+
+            if (idx === activeIdx) {
+              btn.classList.add('shaka-chosen-item');
+              const check = document.createElement('i');
+              check.className = 'material-icons-round shaka-server-check';
+              check.textContent = 'done';
+              btn.appendChild(check);
+            }
+
+            btn.addEventListener('click', () => {
+              if (typeof serverState.onSelect === 'function') {
+                serverState.onSelect(idx);
+              }
+            });
+
+            this.menu.appendChild(btn);
+          });
+
+          const visible = servers.length > 0 && !this.isSubMenuOpened;
+          this.button.classList.toggle('shaka-hidden', !visible);
+        }
+
+        checkAvailability() {
+          this.updateServers();
+        }
+      }
+
+      ServerSelection.Factory = class {
+        create(rootElement, controls) {
+          return new ServerSelection(rootElement, controls);
+        }
+      };
+
+      shaka.ui.OverflowMenu.registerElement('server', new ServerSelection.Factory());
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      shaka.polyfill.installAll();
+      if (!shaka.Player.isBrowserSupported()) return;
+
+      registerServerSettingsElement();
+
+      const player = new shaka.Player();
+      await player.attach(video);
+      const ui = new shaka.ui.Overlay(player, container, video);
+
+      try {
+        ui.configure({
+          fadeDelay: 1,
+          closeMenusDelay: 2,
+          showBufferingSpinner: false,
+          doubleClickForFullscreen: true,
+          enableFullscreenOnRotation: true,
+          enableKeyboardPlaybackControls: true,
+          showAudioCodec: true,
+          showVideoCodec: true,
+          captionsStyles: true,
+          allowTogglePresentationTime: true,
+          customContextMenu: true,
+          qualityMarks: { '720': 'HD', '1080': 'HD', '1440': '2K', '2160': '4K', '4320': '8K' },
+          controlPanelElements: ['play_pause', 'mute', 'volume', 'time_and_duration', 'spacer', 'overflow_menu', 'fullscreen'],
+          overflowMenuButtons: ['quality', 'language', 'captions-settings', 'server'],
+          contextMenuElements: ['quality', 'language', 'captions-settings', 'server'],
+          volumeBarColors: { base: 'rgba(255, 255, 255, 0.3)', level: '#00A8E1' },
+          seekBarColors: { base: 'rgba(255, 255, 255, 0.3)', buffered: 'rgba(255, 255, 255, 0.5)', played: 'rgba(255, 0, 0)' }
+        });
+
+        const controls = ui.getControls();
+        const keepSettings = () => {
+          const b = container.querySelector('.shaka-overflow-menu-button');
+          if (b && b.classList.contains('shaka-hidden')) b.classList.remove('shaka-hidden');
+        };
+        keepSettings();
+        controls.addEventListener('uiupdated', keepSettings);
+
+        let menuIdleTimer;
+        const resetMenuIdleTimer = () => {
+          clearTimeout(menuIdleTimer);
+          if (!container.querySelector('.shaka-overflow-menu:not(.shaka-hidden), .shaka-settings-menu:not(.shaka-hidden)')) return;
+          menuIdleTimer = setTimeout(() => {
+            if (typeof controls.hideSettingsMenus === 'function') controls.hideSettingsMenus();
+            else container.querySelectorAll('.shaka-overflow-menu, .shaka-settings-menu').forEach(m => m.classList.add('shaka-hidden'));
+            if (!video.paused && typeof controls.hideUI === 'function') controls.hideUI();
+          }, 2000);
+        };
+
+        ['click', 'touchstart', 'touchmove', 'scroll', 'pointerdown', 'mousemove'].forEach(evt => {
+          container.addEventListener(evt, (e) => {
+            if (e.target && e.target.closest('.shaka-overflow-menu, .shaka-settings-menu, .shaka-overflow-menu-button')) setTimeout(resetMenuIdleTimer, 50);
+            else clearTimeout(menuIdleTimer);
+          }, { passive: true, capture: true });
+        });
+      } catch (e) {}
+
+      const fullscreenBtn = container.querySelector('.shaka-fullscreen-button');
+      const pipIcon = document.createElement('button');
+      const ratioIcon = document.createElement('button');
+
+      pipIcon.innerHTML = '<i class="material-icons-round" style="font-size:24px;">picture_in_picture_alt</i>';
+      pipIcon.classList.add('custom-icon-btn');
+      pipIcon.title = "Picture-in-Picture";
+      if (fullscreenBtn && fullscreenBtn.parentNode) fullscreenBtn.parentNode.insertBefore(pipIcon, fullscreenBtn);
+      pipIcon.onclick = async (e) => {
+        e.stopPropagation();
+        try {
+          if (video !== document.pictureInPictureElement) await video.requestPictureInPicture();
+          else await document.exitPictureInPicture();
+        } catch (err) {}
+      };
+
+      ratioIcon.innerHTML = `<i class="material-icons-round" style="font-size:24px;">${ratioModes[currentRatioIndex].icon}</i>`;
+      ratioIcon.classList.add('custom-icon-btn');
+      ratioIcon.title = "Change Aspect Ratio";
+      if (fullscreenBtn && fullscreenBtn.parentNode) fullscreenBtn.parentNode.insertBefore(ratioIcon, fullscreenBtn);
+      ratioIcon.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        currentRatioIndex = (currentRatioIndex + 1) % ratioModes.length;
+        applyRatio();
+        ratioIcon.innerHTML = `<i class="material-icons-round" style="font-size:24px;">${ratioModes[currentRatioIndex].icon}</i>`;
+        showToast(ratioModes[currentRatioIndex].name);
+      };
+
+      document.addEventListener('fullscreenchange', () => {
+        if (document.fullscreenElement) {
+          try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {}
+        } else {
+          try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+        }
+        setTimeout(updateWatermark, 150);
+      });
+      ['resize', 'orientationchange'].forEach(evt => window.addEventListener(evt, () => setTimeout(updateWatermark, 150)));
+      ['loadedmetadata', 'loadeddata', 'canplay'].forEach(evt => video.addEventListener(evt, updateWatermark));
+
+      applyRatio();
+      updateWatermark();
+
+      const cfg = await fetchMatchConfig();
+      if (!cfg || !cfg.servers.length) {
+        showToast("Stream unavailable");
+        return;
+      }
+
+      const { matchData, servers, clearKeys } = cfg;
+
+      if (matchData.title) document.title = matchData.title;
+      if (matchData.cover_image) video.poster = matchData.cover_image;
+
+      const playerConfig = {
+        preferredAudioLanguage: 'en',
+        preferredTextLanguage: 'en',
+        streaming: {
+          lowLatencyMode: true,
+          bufferingGoal: 30,
+          rebufferingGoal: 2,
+          bufferBehind: 10,
+          retryParameters: { timeout: 10000, maxAttempts: 5, baseDelay: 1000, backoffFactor: 2 }
+        },
+        manifest: { retryParameters: { timeout: 10000, maxAttempts: 3 } },
+        abr: { enabled: true }
+      };
+
+      if (Object.keys(clearKeys).length > 0) {
+        playerConfig.drm = { clearKeys };
+      }
+      player.configure(playerConfig);
+
+      serverState.servers = servers;
+
+      async function tryLoadServer(index) {
+        const srv = servers[index];
+        if (!srv) return false;
+        try {
+          await player.load(srv.url);
+          await video.play().catch(() => {});
+          serverState.activeIndex = index;
+          serverState.refreshUI();
+          applyRatio();
+          updateWatermark();
+          return true;
+        } catch (err) {
+          console.warn(`Server failed (${srv.name}):`, err);
+          return false;
+        }
+      }
+
+      serverState.onSelect = async (index) => {
+        if (index === serverState.activeIndex) return;
+        const ok = await tryLoadServer(index);
+        if (ok) showToast(servers[index].name);
+        else showToast("Server failed, try another");
+      };
+
+      serverState.refreshUI();
+
+      let loaded = false;
+      for (let i = 0; i < servers.length; i++) {
+        if (await tryLoadServer(i)) {
+          loaded = true;
+          break;
+        }
+      }
+
+      if (!loaded) {
+        showToast("Unable to play stream");
+      }
+    });
+  </script>
+</body>
+</html>
